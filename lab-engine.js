@@ -210,8 +210,8 @@ function mutateMap(map, seed) {
 
 /* ---------- Simulation ---------- */
 class LabSim {
-  constructor(map, { orderSeed = 7, agentSeed = 11, learning = true } = {}) {
-    this.learning = learning;
+  constructor(map, { orderSeed = 7, agentSeed = 11, learning = true, continuous = false } = {}) {
+    this.learning = learning;this.continuous=continuous;
     this.map = cloneMap(map); this.w = map.w; this.h = map.h; this.n = map.w * map.h;
     this.orderSeed = orderSeed; this.agentSeed = agentSeed;
     this.reset();
@@ -264,21 +264,27 @@ class LabSim {
     // Learning maps. Robots share a fleet map; rats share a colony map.
     this.fleet = { risk: new Float32Array(this.n), holeField: new Float32Array(this.n), knownHoles: new Set(), sightings: 0 };
     this.colony = { food: new Float32Array(this.n), danger: new Float32Array(this.n) };
-    this.makeOrders(); this.spawn();
+    this.orders=[];this.orderCount=0;this.nextOrderBatch=1;this.archived={delivered:0,stolen:0,timeout:0,deliveryTime:0};
+    this.benchmarkOrders=[];this.benchmarkResult=null;this.makeOrders(); this.spawn();
     return this;
   }
 
-  makeOrders() {
-    const rng = mulberry32(this.orderSeed * 7919 + 13), O = RULES.order, times = [];
+  makeOrders(batch=0) {
+    const rng = mulberry32(this.orderSeed * 7919 + 13 + batch*104729), O = RULES.order, times = [];
     for (let k = 0; k < O.count; k++) times.push(10 + rng() * (O.window - 10));
     times.sort((a, b) => a - b);
-    this.orders = times.map((t, k) => {
+    const orders = times.map((time, k) => {
+      const t=time+batch*RULES.order.window;
       const r = rng(); if (!this.houses.length || !this.restaurants.length) return null;
       const house = this.houses[Math.floor(r * this.houses.length)];
       const rest = this.restaurants.slice().sort((a, b) => manhattan(a.doorP, house.doorP) - manhattan(b.doorP, house.doorP) || a.i - b.i)[0];
-      return { id: 'O' + String(k + 1).padStart(2, '0'), house, restaurant: rest, createdAt: Math.round(t * 2) / 2, deadline: Math.round(t * 2) / 2 + O.patience,
+      return { id: 'O' + String(batch*O.count+k + 1).padStart(2, '0'), house, restaurant: rest, createdAt: Math.round(t * 2) / 2, deadline: Math.round(t * 2) / 2 + O.patience,
         status: 'scheduled', robot: null, pickedAt: null, doneAt: null, unreachable: false, checkAt: 0 };
     }).filter(Boolean);
+    this.orders.push(...orders);this.orderCount+=orders.length;
+  }
+  archiveOrders(){
+    this.orders=this.orders.filter(o=>{if(!FINAL[o.status])return true;this.archived[o.status]++;if(o.status==='delivered')this.archived.deliveryTime+=o.doneAt-o.createdAt;return false});
   }
 
   agent(type, k, cellIndex, layer) {
@@ -324,6 +330,21 @@ class LabSim {
     return { x: m.fx + (m.tx - m.fx) * f, y: m.fy + (m.ty - m.fy) * f, z: z0 + (z1 - z0) * f, layer: f < 0.5 ? m.fl : m.tl, f };
   }
 
+  // Distances are physical metres; navigation costs only choose the route.
+  rememberRoute(a, plan, goal = plan && plan.goal) {
+    const point = i => ({ ...this.P(i), z: this.map.elev[i] - (a.layer === 'under' ? RULES.groundDepth : 0), layer: a.layer });
+    a.navigation = goal == null ? null : { goal: point(goal), points: plan ? [point(this.idx(a.x,a.y)), ...plan.path.map(point)] : null };
+    return plan;
+  }
+  distanceMetrics(a) {
+    if (typeof a === 'string') a = this.agents.find(x => x.id === a);
+    if (!a || !a.navigation) return null;
+    const from = this.pos(a), nav = a.navigation;
+    const length = (p,q) => Math.hypot((p.x-q.x)*RULES.cellSize,(p.y-q.y)*RULES.cellSize,p.z-q.z);
+    const points = nav.points && [from, ...nav.points.slice(1)];
+    return { from, goal: nav.goal, straight: length(from,nav.goal), route: points && points.slice(1).reduce((sum,p,i)=>sum+length(points[i],p),0), points };
+  }
+
   /* ---- Movement cost (seconds per one-cell step) ---- */
   surfaceCost(type, a, b, speed) {
     if (!this.walkable(b)) return Infinity;
@@ -357,15 +378,21 @@ class LabSim {
     // Rats in sight right now add a short-lived penalty on top of the learned fleet map.
     const near = new Set();
     if (a.carrying) for (const r of this.visibleSurfaceAgents(a, 'rat', RULES.robot.vision, RULES.robot.eye)) { const c = this.cellOf(r); for (const j of [this.idx(c.x, c.y), ...this.neighbors(this.idx(c.x, c.y))]) near.add(j); }
-    return this.search(this.idx(a.x, a.y), (i, j) => j === blocked ? Infinity : this.surfaceCost('robot', i, j, RULES.robot.speed) * (a.carrying ? 1 + RULES.robot.riskWeight * this.robotRisk(j) + (near.has(j) && j !== goal ? 6 : 0) : 1), i => i === goal);
+    return this.rememberRoute(a, this.search(this.idx(a.x, a.y), (i, j) => j === blocked ? Infinity : this.surfaceCost('robot', i, j, RULES.robot.speed) * (a.carrying ? 1 + RULES.robot.riskWeight * this.robotRisk(j) + (near.has(j) && j !== goal ? 6 : 0) : 1), i => i === goal), goal);
   }
   ratSurfacePath(a, isGoal, maxCost) {
-    return this.search(this.idx(a.x, a.y), (i, j) => this.surfaceCost('rat', i, j, RULES.rat.surfaceSpeed) * (1 + 0.6 * this.colony.danger[j]), isGoal, maxCost);
+    return this.rememberRoute(a, this.search(this.idx(a.x, a.y), (i, j) => this.surfaceCost('rat', i, j, RULES.rat.surfaceSpeed) * (1 + 0.6 * this.colony.danger[j]), isGoal, maxCost));
   }
-  ratUnderPath(a, isGoal, maxCost) { return this.search(this.idx(a.x, a.y), (i, j) => this.underCost(j), isGoal, maxCost); }
+  ratUnderPath(a, isGoal, maxCost) { return this.rememberRoute(a, this.search(this.idx(a.x, a.y), (i, j) => this.underCost(j), isGoal, maxCost)); }
 
   startMove(a, j, dur, layer = a.layer) {
     const p = this.P(j);
+    if (a.type !== 'person' && (!a.navigation || !a.navigation.points)) this.rememberRoute(a, {goal:j,path:[j]});
+    if (layer !== a.layer) {
+      this.rememberRoute(a, {goal:j,path:[]});
+      const target = {...a.navigation.goal, layer, z:this.map.elev[j]-(layer==='under'?RULES.groundDepth:0)};
+      a.navigation.goal=target; a.navigation.points.push(target);
+    }
     a.move = { fx: a.x, fy: a.y, fl: a.layer, tx: p.x, ty: p.y, tl: layer, t: 0, dur: Math.max(0.25, dur) };
     if (p.x !== a.x || p.y !== a.y) a.heading = Math.atan2(p.y - a.y, p.x - a.x);
   }
@@ -373,6 +400,10 @@ class LabSim {
     const m = a.move; if (m.fl === 'surface' && m.tl === 'surface') a.distance += RULES.cellSize;
     a.x = m.tx; a.y = m.ty; a.layer = m.tl; a.move = null;
     const i = this.idx(a.x, a.y);
+    if (a.navigation && a.navigation.points) {
+      const k=a.navigation.points.findIndex(p=>p.x===a.x && p.y===a.y && p.layer===a.layer);
+      if(k>=0)a.navigation.points=a.navigation.points.slice(k);
+    }
     if (a.layer === 'under' && this.under[i] === 'soil') this.under[i] = 'tunnel';
     const last = a.trail[a.trail.length - 1];
     if (!last || last.x !== a.x || last.y !== a.y || last.layer !== a.layer) { a.trail.push({ x: a.x, y: a.y, layer: a.layer }); if (a.trail.length > 400) a.trail.shift(); }
@@ -418,8 +449,17 @@ class LabSim {
 
   /* ---- Orders and dispatch ---- */
   finishOrder(o, status) {
+    if(FINAL[o.status])return;
     o.status = status; o.doneAt = this.time;
-    if (o.robot) { const r = this.agents.find(a => a.id === o.robot); if (r && r.order === o) { r.order = null; r.state = 'idle'; r.path = []; r.carrying = false; } }
+    if(this.benchmarkOrders.length<RULES.order.count){
+      this.benchmarkOrders.push({status,latency:o.doneAt-o.createdAt});
+      if(this.benchmarkOrders.length===RULES.order.count){
+        const orders=this.benchmarkOrders,delivered=orders.filter(o=>o.status==='delivered');
+        const metrics={sampleSize:orders.length,time:this.time,delivered:delivered.length,stolen:orders.filter(o=>o.status==='stolen').length,timeout:orders.filter(o=>o.status==='timeout').length,successRate:delivered.length/orders.length,avgTime:delivered.length?delivered.reduce((sum,o)=>sum+o.latency,0)/delivered.length:null};
+        this.benchmarkResult=Object.freeze({...metrics,fitness:fitness(metrics)});
+      }
+    }
+    if (o.robot) { const r = this.agents.find(a => a.id === o.robot); if (r && r.order === o) { r.order = null; r.state = 'idle'; r.path = []; r.navigation = null; r.carrying = false; } }
   }
   updateOrders() {
     for (const o of this.orders) {
@@ -444,6 +484,7 @@ class LabSim {
 
   /* ---- Agent decisions; called only when an agent is between cells and not busy ---- */
   thinkRobot(a) {
+    a.navigation=null;
     const here = this.idx(a.x, a.y), o = a.order;
     let goal = null;
     if (o && a.state === 'toRestaurant') goal = o.restaurant.door;
@@ -451,9 +492,10 @@ class LabSim {
     else if (!o) { const near = this.restaurants.slice().sort((p, q) => manhattan(a, p.doorP) - manhattan(a, q.doorP))[0]; goal = near ? near.door : null; a.state = 'idle'; }
     if (goal == null) { a.busy = RULES.tick; a.busyKind = 'wait'; return; }
     if (here === goal) {
+      this.rememberRoute(a,{goal,path:[]});
       if (o && a.state === 'toRestaurant') { a.busy = RULES.robot.prepTime; a.busyKind = 'pickup'; this.icon(a, '🍱 PICKUP', 2); }
       else if (o && a.state === 'delivering') {
-        o.status = 'delivered'; o.doneAt = this.time; a.order = null; a.carrying = false; a.state = 'idle';
+        this.finishOrder(o,'delivered'); a.order = null; a.carrying = false; a.state = 'idle';
         this.icon(a, '✓ DELIVERED', 2); this.event('delivery', a.id + ' delivered ' + o.id + ' in ' + Math.round(o.doneAt - o.createdAt) + 's', [a], o.house.doorP);
       } else { a.busy = 1; a.busyKind = 'wait'; }
       return;
@@ -537,6 +579,7 @@ class LabSim {
     return best;
   }
   thinkRat(a) {
+    a.navigation=null;
     const R = RULES.rat, here = this.idx(a.x, a.y);
     if (a.layer === 'under') {
       if (a.state === 'nest' || a.state === 'home') {
@@ -636,6 +679,7 @@ class LabSim {
   }
   tick() {
     const dt = RULES.tick; this.time = Math.round((this.time + dt) * 100) / 100;
+    if(this.continuous&&this.time>=this.nextOrderBatch*RULES.order.window){this.archiveOrders();this.makeOrders(this.nextOrderBatch++);}
     this.updateOrders();
     for (const a of this.robots) if (a.layer === 'surface') this.senseRobot(a);
     for (const a of this.agents) {
@@ -651,21 +695,21 @@ class LabSim {
     const fr = Math.pow(0.5, dt / RULES.learn.robotHalfLife), cr = Math.pow(0.5, dt / RULES.learn.ratHalfLife);
     for (let i = 0; i < this.n; i++) { this.fleet.risk[i] *= fr; this.colony.food[i] *= cr; this.colony.danger[i] *= cr; }
     const allIn = this.orders.every(o => this.time >= o.createdAt);
-    if ((allIn && this.orders.every(o => FINAL[o.status])) || this.time >= RULES.maxTime) {
+    if (!this.continuous&&((allIn && this.orders.every(o => FINAL[o.status])) || this.time >= RULES.maxTime)) {
       for (const o of this.orders) if (!FINAL[o.status]) this.finishOrder(o, 'timeout');
       this.done = true; this.event('end', 'Round over · success ' + pct(this.summary().successRate), []);
     }
   }
-  runToEnd() { while (!this.done) this.tick(); return this.summary(); }
+  runToEnd() { if(this.continuous)throw new Error('Continuous simulations have no end; advance with tick() or step().');while (!this.done) this.tick(); return this.summary(); }
 
   summary() {
-    const by = s => this.orders.filter(o => o.status === s).length;
+    const by = s => this.archived[s]+this.orders.filter(o => o.status === s).length;
     const delivered = by('delivered'), stolen = by('stolen'), timeout = by('timeout'), finished = delivered + stolen + timeout;
     const times = this.orders.filter(o => o.status === 'delivered').map(o => o.doneAt - o.createdAt);
-    return { time: this.time, total: this.orders.length, delivered, stolen, timeout, finished,
+    return { time: this.time, total: this.orderCount, delivered, stolen, timeout, finished,
       active: this.orders.filter(o => o.status === 'waiting' || o.status === 'assigned' || o.status === 'carrying').length,
       successRate: finished ? delivered / finished : null,
-      avgTime: times.length ? times.reduce((s, t) => s + t, 0) / times.length : null,
+      avgTime: delivered ? (this.archived.deliveryTime+times.reduce((s, t) => s + t, 0)) / delivered : null,
       holesOpen: this.holes.size, ...this.stats, robotDistance: this.robots.reduce((s, r) => s + r.distance, 0), done: this.done,
       houses: this.houses.length, restaurants: this.restaurants.length };
   }

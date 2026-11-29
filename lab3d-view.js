@@ -8,8 +8,9 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   const oldTerrain = BluehavenTerrain.create(sim.world);
   const W = L.TOWN.W, H = L.TOWN.H, N = W * H, SUB = 4;
   const pct = v => v == null ? '—' : Math.round(v * 100) + '%', secs = v => v == null ? '—' : Math.round(v) + ' s';
+  const UI = window.BluehavenLabUI;
   const ACTIVE = { waiting: 1, assigned: 1, carrying: 1 };
-  const app = { enabled: true, running: false, tab: 'sim', view: 'split', layer: 'surface', selected: null, selPane: 'surface', cell: null };
+  const app = { enabled: true, running: false, tab: 'sim', view: 'surface', layer: 'surface', selected: null, selPane: 'surface', cell: null };
   window.labApp = app; window.agentsApp = app; // the legacy city-life loop pauses while the lab is on
   const scene = city.parent;
 
@@ -64,58 +65,122 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   .lab-order .b{height:6px;background:#e7e1d4;border-radius:4px;overflow:hidden}.lab-order .b i{display:block;height:100%;background:#f0a020}.lab-order.low .b i{background:#e2573b}
   .lab-order .t{text-align:right;font-variant-numeric:tabular-nums;color:#5b6f8a}
   .lab-panel .primary-btn{background:#ffcb45;border:2px solid #e9b22b;color:#5e4413;font-weight:650}
-  .lab-log{list-style:none;padding:0;margin:0;max-height:170px;overflow:auto;font-size:11.5px}.lab-log li{padding:3px 0;border-bottom:1px solid #eee8dc}
-  .lab-inspect{font-size:12px;line-height:1.65}.lab-inspect code{background:#f1ede4;padding:0 4px;border-radius:4px}
-  .lab-legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11.5px;color:#5b6f8a;margin:4px 0}.lab-legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:4px;vertical-align:-1px}
   .lab-tools{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.lab-tools button[aria-pressed=true]{background:#1f4f8f;color:#fff;border-color:#1f4f8f}
   .lab-warn{color:#c2410c;font-size:12px}.lab-ok{color:#15803d;font-size:12px}
   .lab-chart{position:relative}.lab-chart svg{width:100%;height:150px;display:block}.lab-tip{position:absolute;pointer-events:none;background:#1f3a63;color:#fff;font-size:11px;padding:5px 7px;border-radius:7px;white-space:nowrap;display:none;z-index:3}
   .lab-table{width:100%;border-collapse:collapse;font-size:11.5px}.lab-table th,.lab-table td{padding:4px;border-bottom:1px solid #eee8dc;text-align:left;font-variant-numeric:tabular-nums}
   .lab-table tbody tr{cursor:pointer}.lab-table tr.sel{background:#fff1cf}.lab-table tr:hover{background:#f7f3ea}
   .pill{font-size:10.5px;padding:1px 6px;border-radius:999px;background:#e3f4e8;color:#15803d}.pill.no{background:#eeeae2;color:#7a879a}
-  .lab-split{position:absolute;inset:0;pointer-events:none;z-index:2}.lab-split .div{position:absolute;top:0;bottom:0;width:4px;margin-left:-2px;background:linear-gradient(#ffffffee,#ffffffaa);box-shadow:0 0 0 1px #d6cdb9}
-  .lab-split .tag{position:absolute;top:96px;padding:7px 12px;border-radius:11px;background:#fffdf8f2;border:1.5px solid #ddd3c0;font:600 13px system-ui;color:#1f3a63}
-  .lab-split .tag small{display:block;font-weight:400;color:#6a7a90;font-size:11.5px}
-  .lab-split .tag.S{left:16px;border-left:5px solid #5f9e5a}.lab-split .tag.U{border-left:5px solid #8a5a2b}
   .lab-panel.collapsed{width:auto;max-height:none;overflow:visible}.lab-panel.collapsed>*:not(:first-child){display:none}.lab-panel.collapsed h3{display:none}
-  .lab-rules ul{padding-left:17px;margin:6px 0;font-size:12px;line-height:1.55}
-  @media(max-width:700px){.lab-panel{right:8px;left:8px;width:auto;top:auto;bottom:8px;max-height:46dvh}.lab-split .tag{top:150px;font-size:11px}}
+  @media(max-width:700px){.lab-panel{right:8px;left:8px;width:auto;top:auto;bottom:8px;max-height:46dvh}}
+  body.lab-mode{--lab-left:304px;--lab-right:276px;background:#eef1f5}
+  body.lab-mode [hidden],.lab-map-controls[hidden],.lab-performance[hidden],.lab-toasts[hidden]{display:none!important}
+  body.lab-mode header{top:16px;left:16px;right:auto;width:auto;z-index:15}
+  body.lab-mode header .controls{flex-wrap:nowrap;max-width:none;padding:9px;box-shadow:0 4px 20px #2539520a}
+  body.lab-mode header button,body.lab-mode header select{font-size:12px;padding:8px 10px}
+  body.lab-mode header label{font-size:12px!important}
+  body.lab-mode #gameHud{display:none}
+  body.lab-mode #map{position:fixed;top:180px;left:var(--lab-left);width:calc(100vw - var(--lab-left) - var(--lab-right));height:calc(100dvh - 196px)!important;border:1px solid #dce2e9;border-radius:16px;overflow:hidden}
+  body.lab-mode .game-top{left:calc(var(--lab-left) + 12px);right:calc(var(--lab-right) + 12px);bottom:28px;gap:6px}
+  body.lab-mode .game-top span{display:none}
+  body.lab-mode .game-top button{padding:7px 10px;font-size:11px}
+  .lab-panel{top:180px;bottom:16px;max-height:none;box-shadow:none;background:#fffffff2;border-color:#dce2e9;padding:15px;border-radius:14px}
+  .lab-panel h3{font-size:15px;letter-spacing:-.2px;margin:0}
+  .lab-panel h4{margin:16px 0 8px;font-size:12px}
+  .lab-panel input,.lab-panel select,.lab-panel button{border-color:#d7dfe9}
+  .lab-panel .lab-row{gap:6px;margin:10px 0}
+  .lab-panel .lab-row label{font-size:11px;color:#667790}
+  .lab-build{left:16px;right:auto;width:272px}
+  .lab-memory{right:16px;left:auto;width:244px}
+  .lab-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px}
+  .lab-kicker{font-size:10px;color:#8794a7;letter-spacing:1.5px;text-transform:uppercase}
+  .lab-section{padding-top:4px;margin-top:12px;border-top:1px solid #edf0f4}
+  .lab-tabs{margin:12px 0 14px;padding:3px;border-radius:9px;background:#f0f3f8}
+  .lab-tabs button{border:0;background:transparent;font-size:11px}
+  .lab-tabs button[aria-selected=true]{background:#fff;color:#214f91;box-shadow:0 1px 5px #25395215}
+  .lab-heat-card{margin:0 0 12px;padding:10px;border:1px solid #e3e8ef;border-radius:10px;background:#f8fafc}
+  .lab-heat-card h4{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px;font-size:12px}
+  .lab-heat-card h4 small{font-size:9px;font-weight:400;color:#8a98ac}
+  .lab-heat-card canvas{display:block;width:100%;height:142px;object-fit:contain;image-rendering:pixelated;background:#f0f3f7;border-radius:5px}
+  .lab-map-controls{position:absolute;left:14px;top:14px;z-index:5;display:grid;gap:8px;width:178px;padding:10px;background:#fffffff2;border:1px solid #dbe2ec;border-radius:12px;box-shadow:0 3px 14px #2438550a}
+  .lab-map-controls .seg{display:flex;width:100%;border:0;background:#edf1f7;padding:3px;border-radius:7px}
+  .lab-map-controls .seg button{flex:1;padding:7px 4px;font-size:11px;background:transparent;border-radius:5px}
+  .lab-map-controls .seg button[aria-pressed=true]{background:#214f91;color:#fff}
+  .lab-map-controls label{font-size:10px;color:#75859d;display:grid;gap:5px}
+  .lab-map-controls select{width:100%;padding:7px;font-size:11px;background:#fff}
+  .lab-performance{position:fixed;top:16px;right:16px;z-index:16;display:grid;gap:0;padding:10px 14px;width:min(560px,calc(100vw - 500px));background:#fffffff5;border:1px solid #d7dfe9;border-radius:10px;color:#243f64;box-shadow:0 4px 20px #2539520a}
+  .lab-performance-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:5px}
+  .lab-metric-row{display:grid;grid-template-columns:26px repeat(5,minmax(0,1fr));align-items:center;column-gap:10px;padding:4px 0;border-top:1px solid #edf0f4}
+  .lab-agent-icon{font-size:19px;line-height:1;text-align:center}
+  .lab-metric-row small{display:block;font-size:10px;color:#8190a5;white-space:nowrap}
+  .lab-metric-row strong{display:block;font-size:16px;line-height:1.3;font-variant-numeric:tabular-nums}
+  .lab-performance details{position:relative;font-size:10px}
+  .lab-performance summary{color:#7b8ba3;white-space:nowrap;font-size:10px}
+  .lab-performance .lab-order-popover{position:absolute;right:0;top:24px;width:320px;padding:14px;background:#fff;border:1px solid #d7dfe9;border-radius:10px;box-shadow:0 5px 24px #25395212}
+  .lab-performance .lab-order-popover p{font-size:11px}
+  .lab-toasts{position:absolute;right:14px;top:14px;z-index:20;display:grid;gap:7px;max-width:min(280px,calc(100% - 210px));max-height:calc(100% - 28px);overflow:hidden;pointer-events:none;margin:0;padding:0;list-style:none}
+  .lab-toast{padding:11px 14px;background:#fffdf8f5;border:1px solid #e0e5ed;border-left:3px solid #91a8c5;border-radius:10px;box-shadow:0 5px 20px #24385512;font-size:12px;line-height:1.5;color:#435776;animation:lab-toast-in .18s ease-out}
+  .lab-toast[data-type=theft],.lab-toast[data-type=timeout]{border-left-color:#df957b}.lab-toast[data-type=delivery]{border-left-color:#80bca1}
+  @keyframes lab-toast-in{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:translateY(0)}}
+  .lab-build .lab-tools{grid-template-columns:repeat(2,1fr);gap:6px}
+  .lab-build .lab-tools button{padding:8px 5px;font-size:11px}
+  .lab-build .lab-tools button[aria-pressed=true]{background:#e8effa;border-color:#a9bfdf;color:#214f91}
+  body.lab-editing #labEdit{background:#214f91;color:#fff;border-color:#214f91}
+  .lab-panel.collapsed.lab-memory{width:64px;padding:10px;bottom:auto}.lab-panel.collapsed.lab-memory .lab-heading{margin:0}.lab-panel.collapsed.lab-memory h3{display:none}
+  body.lab-mem-collapsed{--lab-right:96px}
+  @media(min-width:761px) and (max-width:1200px){body.lab-mode{--lab-left:258px;--lab-right:244px}.lab-build{width:226px}.lab-memory{width:212px}.lab-performance{top:76px;left:16px;right:16px;width:auto;min-height:58px}.lab-panel{top:242px}body.lab-mode #map{top:242px;height:calc(100dvh - 258px)!important}.lab-toasts{top:14px}}
+  @media(max-width:760px){body.lab-mode{--lab-left:0px;--lab-right:0px}body.lab-mode header{left:8px;right:8px;top:174px;width:auto}body.lab-mode header .controls{padding:6px;gap:4px;flex-wrap:wrap;width:100%}body.lab-mode header button,body.lab-mode header select{padding:6px 8px;font-size:11px}.lab-performance{left:8px;right:8px;top:8px;width:auto;padding:10px;gap:0;grid-template-columns:1fr}.lab-metric-row{grid-template-columns:22px repeat(5,minmax(0,1fr));gap:5px;padding:6px 0}.lab-agent-icon{font-size:16px}.lab-metric-row small{font-size:8px}.lab-metric-row strong{font-size:14px}.lab-performance .lab-kicker{font-size:8px}.lab-panel{top:auto;bottom:8px;max-height:34dvh;padding:10px;font-size:11px;min-width:0}.lab-build{left:8px;right:auto;width:calc(50vw - 12px)}.lab-memory{right:8px;left:auto;width:calc(50vw - 12px)}.lab-panel h3{font-size:12px}.lab-heading{gap:4px;margin-bottom:8px}.lab-heading button{padding:4px;font-size:10px}.lab-memory .lab-tabs button{font-size:10px}.lab-heat-card{padding:6px}.lab-heat-card canvas{height:112px}.lab-heat-card h4 small{display:none}body.lab-mode #map{left:0;top:242px;width:100vw;height:calc(66dvh - 250px)!important;border-radius:0;border-inline:0}.lab-map-controls{left:8px;top:8px;width:164px;padding:7px}.lab-map-controls .seg button{font-size:10px;padding:5px 2px}.lab-map-controls select{font-size:10px;padding:5px}.lab-toasts{right:8px;top:8px;max-width:calc(100% - 190px);max-height:calc(100% - 16px)}.lab-toast{padding:7px 9px;font-size:10px}body.lab-mode .game-top{left:8px;right:8px;bottom:calc(34dvh + 20px)}.lab-build .lab-tools{grid-template-columns:1fr}.lab-performance .lab-order-popover{right:-6px;width:min(320px,calc(100vw - 24px))}}
+
+  /* One shared right rail aligns the performance and memory cards exactly. */
+  body.lab-mode{--lab-rail-width:clamp(300px,25vw,480px);--lab-left:304px;--lab-right:calc(var(--lab-rail-width) + 32px)}
+  .lab-right-rail{position:fixed;top:16px;right:16px;bottom:16px;width:var(--lab-rail-width);z-index:16;display:grid;grid-template-rows:auto minmax(0,1fr);gap:12px;min-height:0}
+  .lab-right-rail>.lab-performance{position:relative;top:auto;right:auto;left:auto;bottom:auto;width:100%;min-height:0;padding:10px 12px}
+  .lab-right-rail>.lab-panel.lab-memory,.lab-right-rail>.lab-panel.lab-memory.collapsed{position:relative;top:auto;right:auto;left:auto;bottom:auto;width:100%;max-height:none;min-height:0;overflow:auto}
+  body.lab-mem-collapsed .lab-right-rail{grid-template-rows:auto auto;align-content:start}
+  .lab-right-rail .lab-metric-row{grid-template-columns:22px repeat(5,minmax(0,1fr));column-gap:6px}
+  .lab-right-rail .lab-metric-row small{font-size:9px}
+  .lab-right-rail .lab-metric-row strong{font-size:15px}
+  .lab-right-rail .lab-agent-icon{font-size:18px}
+  body.lab-mode #map{top:80px;height:calc(100dvh - 96px)!important}
+  .lab-panel.lab-build{top:80px;bottom:16px;width:272px;max-height:none}
+  .lab-heat-card canvas{height:clamp(115px,18dvh,210px)}
+  @media(min-width:761px) and (max-width:1100px){body.lab-mode{--lab-left:258px}.lab-panel.lab-build{width:226px}}
+  @media(max-width:760px){body.lab-mode{--lab-left:0px;--lab-right:0px;--lab-rail-width:calc(50vw - 12px)}body.lab-mode header{top:8px;left:8px;right:8px}.lab-right-rail{right:8px;top:auto;bottom:8px;height:34dvh;gap:8px}.lab-right-rail>.lab-performance{padding:7px}.lab-right-rail .lab-performance-heading{gap:4px}.lab-right-rail .lab-kicker{font-size:8px}.lab-right-rail .lab-performance summary{font-size:8px}.lab-right-rail .lab-metric-row{grid-template-columns:16px repeat(5,minmax(0,1fr));gap:3px;padding:4px 0}.lab-right-rail .lab-metric-row small{font-size:7px;white-space:normal}.lab-right-rail .lab-metric-row strong{font-size:11px}.lab-right-rail .lab-agent-icon{font-size:13px}.lab-panel.lab-build{top:auto;bottom:8px;width:calc(50vw - 12px);max-height:34dvh}body.lab-mode #map{top:76px;height:calc(66dvh - 84px)!important}.lab-heat-card canvas{height:112px}}
+
+  .compare-intro{padding:0 2px 10px}
+  .compare-live{font-size:11px;line-height:1.6;color:#647b98}
+  .compare-card{border:1px solid #e0e6ee;border-radius:11px;background:#f8fafc;padding:11px;margin-bottom:12px}
+  .compare-card h4{margin:0 0 9px;font-size:12px;color:#294b79}
+  .compare-preview{position:relative;height:130px;overflow:hidden;border-radius:7px;background:linear-gradient(145deg,#e5edf5,#eef0eb)}
+  .compare-preview img{width:100%;height:100%;display:block;object-fit:cover}
+  .compare-placeholder{height:100%;display:grid;place-items:center;color:#8799af;font-size:11px}
+  .compare-score-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px}
+  .compare-name{font-size:11px;font-weight:600;line-height:1.5;overflow-wrap:anywhere}
+  .compare-score{font-size:25px;font-weight:650;font-variant-numeric:tabular-nums;color:#285a91}
+  .compare-state{font-size:10px;color:#8795a7}
+  .lab-panel .compare-detail{font-size:11px;line-height:1.6;margin:8px 0}
+  .lab-panel .compare-meta{font-size:10px;line-height:1.5;color:#8995a6}
+  .compare-card button{width:100%;font-size:11px;padding:7px;margin-top:5px}
+  .lab-panel .compare-note{font-size:10px;line-height:1.6;color:#8292a8}
+
   `;
   document.head.appendChild(style);
   const oldPanel = $('agentPanel'), panel = document.createElement('div'); panel.id = 'agentPanel'; panel.className = 'lab-panel'; oldPanel.replaceWith(panel);
-  panel.innerHTML = `
-  <div style="display:flex;justify-content:space-between;align-items:center"><h3>Environment Lab</h3><button id="labCollapse">Hide ›</button></div>
-  <div class="lab-tabs" role="tablist"><button data-tab="sim">Simulate</button><button data-tab="evolve">Evolve</button><button data-tab="build">Build</button><button data-tab="rules">Rules</button></div>
-  <section data-pane="sim">
-    <div class="lab-row"><span class="seg" id="labView"><button data-v="split">Surface | Underground</button><button data-v="surface">Surface</button><button data-v="under">Underground</button></span></div>
-    <div class="lab-row"><label>Surface layer <select id="labLayer"><option value="surface">Terrain & town</option><option value="robotMap">Robot learning map</option><option value="ratMap">Rat learning map</option><option value="elev">Elevation & slope</option></select></label></div>
-    <div class="lab-legend" id="labLegend"></div>
-    <h4>Town</h4>
+  const buildPanel=document.createElement('aside');buildPanel.id='labBuildPanel';buildPanel.className='lab-panel lab-build';document.body.appendChild(buildPanel);
+  buildPanel.setAttribute('aria-label','Build and city generation');
+  buildPanel.innerHTML=`<div class="lab-heading"><h3>Build</h3><span class="lab-kicker">CITY STUDIO</span></div>
     <div class="lab-row"><b id="labName"></b></div><div class="lab-lin" id="labLin"></div>
-    <div class="lab-row"><label>Seed <input type="number" id="labSeed" value="12" min="0" style="width:72px"></label><button id="labGen">Generate</button><button id="labRand" title="Random seed">🎲</button><button id="labOrig">Original town</button><button id="labEdit">Edit</button></div>
-    <div class="lab-row"><label>Order seed <input type="number" id="labOrderSeed" value="7" min="1" style="width:60px"></label><label><input type="checkbox" id="labLearning" checked> Robots learn & avoid rats</label></div>
-    <div class="lab-metrics"><div><small>Success</small><strong id="mSr">—</strong></div><div><small>Avg delivery</small><strong id="mAv">—</strong></div><div><small>Done/stolen/late</small><strong id="mDs">0/0/0</strong></div><div><small>Holes open·dug·plugged</small><strong id="mHo">0·0·0</strong></div></div>
-    <div class="lab-orders" id="labOrders"></div><p id="labFoot"></p>
-    <h4>Inspect</h4><div class="lab-inspect" id="labInspect">Click a dog, rat, pedestrian or any cell — on the surface or underground.</div>
-    <h4>Events</h4><ol class="lab-log" id="labLog"></ol>
-  </section>
-  <section data-pane="evolve" hidden>
-    <p>Each epoch generates and evaluates one environment: epoch 0 comes from the seed, every later epoch mutates the best town so far. Fitness = success rate × 100 − average delivery time / 10. A fitter town replaces the best.</p>
-    <div class="lab-row"><label>Seed <input type="number" id="evoSeed" value="12" min="1" style="width:70px"></label><label>Epochs <input type="number" id="evoEpochs" value="12" min="2" max="60" style="width:56px"></label><label>Runs/map <select id="evoRuns"><option>1</option><option selected>2</option><option>3</option></select></label></div>
-    <div class="lab-row"><label>Hill relief (m) <input type="number" id="evoRelief" value="8" min="0" max="16" style="width:56px"></label><button id="evoStart" class="primary-btn">Run evolution</button><button id="evoStop" disabled>Stop</button></div>
-    <p id="evoStatus"></p>
-    <div class="lab-chart"><h4>Delivery success rate</h4><svg id="evoChartS"></svg><div class="lab-tip"></div></div>
-    <div class="lab-chart"><h4>Average delivery time (lower is better)</h4><svg id="evoChartT"></svg><div class="lab-tip"></div></div>
-    <table class="lab-table"><thead><tr><th>#</th><th>Change</th><th>Success</th><th>Time</th><th>Stolen</th><th>Late</th><th></th></tr></thead><tbody id="evoTable"></tbody></table>
-    <div class="lab-row"><button id="evoLoad" class="primary-btn">Load into town</button><button id="evoToBuild">Edit in Build</button><button id="evoRegen">New seed & rerun</button></div>
-  </section>
-  <section data-pane="build" hidden>
+    <h4>Town generator</h4><div class="lab-row"><label>Seed <input type="number" id="labSeed" value="12" min="0" style="width:64px"></label><button id="labGen">Generate</button><button id="labRand" title="Random seed">🎲</button></div>
+    <div class="lab-row"><button id="labOrig">Original town</button><button id="labEdit">Edit in 3D</button></div>
+    <div class="lab-row"><label>Order seed <input type="number" id="labOrderSeed" value="7" min="1" style="width:60px"></label></div>
+    <div class="lab-row"><label><input type="checkbox" id="labLearning" checked> Robots learn & avoid rats</label></div>
+    <div class="lab-section">  <section data-build-tools>
     <p>Click the 3D town to paint. Raising a building cell raises its whole pad. Earth-coloured ground marks slopes over 20%, which robots cannot climb (people up to 45%, rats any).</p>
     <h4>Terrain</h4><div class="lab-tools" data-group="t"></div>
     <h4>Ground & underground</h4><div class="lab-tools" data-group="g"></div>
     <h4>Buildings</h4><div class="lab-tools" data-group="b"></div>
     <div class="lab-row"><label>Brush <select id="bBrush"><option value="0">1 cell</option><option value="1" selected>3 × 3</option><option value="2">5 × 5</option></select></label>
-      <label>View <select id="bLayer"><option value="surface">Surface</option><option value="elev">Elevation</option><option value="under">Underground</option></select></label></div>
+</div>
     <h4>Start from</h4>
     <div class="lab-row"><button id="bOriginal">Original town</button><label>Seed <input type="number" id="bSeed" value="3" min="1" style="width:64px"></label><button id="bGen">Generate</button><button id="bRand" title="Random seed">🎲</button></div>
     <div class="lab-row"><label>Relief (m) <input type="number" id="bRelief" value="8" min="0" max="16" style="width:52px"></label><label>Restaurants <input type="number" id="bRest" value="5" min="1" max="10" style="width:52px"></label></div>
@@ -123,21 +188,38 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     <div class="lab-row"><button id="bRun" class="primary-btn">Run this town</button></div>
     <div id="bCheck"></div><div id="bEvalOut" style="font-size:12px"></div>
   </section>
-  <section data-pane="rules" class="lab-rules" hidden>
-    <h4>How the three agent types affect each other</h4><div id="labInfluence"></div><ul id="labInfluenceList"></ul>
-    <h4>Rules</h4><ul>
-      <li><b>Grid by grid.</b> Every agent moves one cell (N/E/S/W) at a time. A step takes 4 m ÷ speed × slope factor (uphill 1 + 3s, downhill 1 + 0.6s). Going between surface and underground only happens through a hole and takes 1.5 s.</li>
-      <li><b>Rats</b> start in the nest under every restaurant (3 each). There are no holes at the start. A hungry rat that smells a restaurant within 6 cells uses the nearest hole, or digs one about 3 cells from the restaurant door. Above ground it hunts any meal-carrying dog within 3 cells.</li>
-      <li><b>Pedestrians</b> start at the doors of 8 random houses and walk randomly. They see 4 cells, blocked by buildings and hills. They plug holes they see and shoo rats they touch; a shooed rat runs to the nearest hole or digs an emergency one.</li>
-      <li><b>Delivery dogs</b> know the streets but not the rats. Rats and holes they see go into a shared learning map; while carrying a meal they route around it. A rat that touches a carrying dog steals the meal. Restaurant doorsteps are guarded.</li>
-      <li><b>Orders</b> (20) appear over the first 600 s, each with a 240 s countdown. The countdown is shown and decides "late", but it is not a score penalty.</li>
-      <li><b>Performance</b>: success rate = delivered ÷ (delivered + stolen + late); delivery time = delivered − ordered.</li>
-    </ul><p>Full definitions: <a href="docs/semantic-model.md">docs/semantic-model.md</a></p>
-  </section>`;
-  const host = $('map'); host.style.position = 'relative';
-  const splitUi = document.createElement('div'); splitUi.className = 'lab-split';
-  splitUi.innerHTML = '<div class="div"></div><div class="tag S">Surface<small>terrain · town · deliveries</small></div><div class="tag U">Underground · rats’ world<small>soil · rock · tunnels · nests · holes</small></div>';
-  host.appendChild(splitUi);
+</div>`;
+  panel.classList.add('lab-memory');panel.setAttribute('aria-label','Memory maps');
+  panel.innerHTML=`<div class="lab-heading"><h3>Memory maps</h3><button id="labCollapse" aria-expanded="true" aria-label="Collapse memory panel">Hide ›</button></div>
+    <div class="lab-tabs" role="tablist"><button role="tab" data-tab="sim">Memory map</button><button role="tab" data-tab="compare">Compare</button></div>
+    <section data-pane="sim" aria-label="Live 2D memory heatmaps">
+      <article class="lab-heat-card" id="labDistances"><h4>Distances <small>REMAINING · METRES</small></h4>
+        <p style="font-size:11px;margin:4px 0">🟠 Euclidean &nbsp; 🔵 Planned route</p>
+        <div>🤖 <select id="distanceRobot" aria-label="Robot distance"></select><div id="distanceRobotValue" style="font-size:12px;margin:5px 0"></div></div>
+        <div>🐀 <select id="distanceRat" aria-label="Rat distance"></select><div id="distanceRatValue" style="font-size:12px;margin:5px 0"></div></div>
+      </article>
+      <article class="lab-heat-card"><h4>Robot <small>MEMORY</small></h4><canvas id="labRobotHeat" width="192" height="228" role="img" aria-label="Robot memory heatmap"></canvas></article>
+      <article class="lab-heat-card"><h4>Rat <small>MEMORY</small></h4><canvas id="labRatHeat" width="192" height="228" role="img" aria-label="Rat memory heatmap"></canvas></article>
+      <article class="lab-heat-card"><h4>Elevation <small>TERRAIN</small></h4><canvas id="labElevationHeat" width="192" height="228" role="img" aria-label="Elevation heatmap"></canvas></article>
+    </section>
+  <section data-pane="compare" hidden><div class="compare-intro"><p>Fitness = success rate × 100 − average delivery time (seconds) ÷ 10.</p><div id="compareLive" class="compare-live" role="status"></div></div><article id="compare-best" class="compare-card"><h4>🏆 Best so far</h4><div class="compare-preview"><img alt="Static preview of the best environment" hidden><div class="compare-placeholder">Environment snapshot</div></div><div class="compare-score-row"><span class="compare-name">No record yet</span><strong class="compare-score">—</strong></div><div class="compare-state"></div><p class="compare-detail"></p><p class="compare-meta"></p><button disabled>Run again in main map</button></article><article id="compare-previous" class="compare-card"><h4>↶ Previous environment</h4><div class="compare-preview"><img alt="Static preview of the previous environment" hidden><div class="compare-placeholder">Environment snapshot</div></div><div class="compare-score-row"><span class="compare-name">No record yet</span><strong class="compare-score">—</strong></div><div class="compare-state"></div><p class="compare-detail"></p><p class="compare-meta"></p><button disabled>Run again in main map</button></article><p id="compareNote" class="compare-note"></p></section>
+`;
+  const performancePanel=document.createElement('section');performancePanel.id='labPerformance';performancePanel.className='lab-performance';performancePanel.setAttribute('aria-label','Performance');
+  performancePanel.innerHTML=`<div class="lab-performance-heading"><span class="lab-kicker">PERFORMANCE</span><details><summary>Orders & status</summary><div class="lab-order-popover"><div id="labOrders" class="lab-orders"></div><p id="labFoot"></p></div></details></div>
+    <div class="lab-metric-row" role="group" aria-label="Robot performance"><span class="lab-agent-icon" role="img" aria-label="Robot">🤖</span><div><small>Delivered</small><strong id="mDelivered">0</strong></div><div><small>Stolen</small><strong id="mStolen">0</strong></div><div><small>Timed out</small><strong id="mTimeout">0</strong></div><div><small>Success</small><strong id="mSr">—</strong></div><div><small>Avg delivery</small><strong id="mAv">—</strong></div></div>
+    <div class="lab-metric-row" role="group" aria-label="Rat performance"><span class="lab-agent-icon" role="img" aria-label="Rat">🐀</span><div><small>Holes dug</small><strong id="mDug">0</strong></div><div><small>Meals stolen</small><strong id="mThefts">0</strong></div></div>
+    <div class="lab-metric-row" role="group" aria-label="Pedestrian performance"><span class="lab-agent-icon" role="img" aria-label="Pedestrian">🚶</span><div><small>Rats shooed</small><strong id="mShoos">0</strong></div><div><small>Holes filled</small><strong id="mPlugged">0</strong></div></div>`;
+  const rightRail=document.createElement('div');rightRail.id='labRightRail';rightRail.className='lab-right-rail';rightRail.setAttribute('aria-label','Performance and memory maps');rightRail.append(performancePanel,panel);document.body.appendChild(rightRail);
+  const eventPanel=document.createElement('ol');eventPanel.id='labToasts';eventPanel.className='lab-toasts';eventPanel.setAttribute('aria-label','Recent events');eventPanel.setAttribute('aria-live','polite');eventPanel.setAttribute('aria-relevant','additions');
+  const host=$('map');host.style.position='relative';host.appendChild(eventPanel);const mapControls=document.createElement('div');mapControls.className='lab-map-controls';
+  mapControls.innerHTML=`<div class="seg" id="labView" role="group" aria-label="Map level"><button data-v="surface">Surface</button><button data-v="under">Underground</button></div>
+    <label>3D heatmap<select id="labLayer" aria-label="3D heatmap"><option value="surface">None · Terrain & town</option><option value="robotMap">Robot</option><option value="ratMap">Rat</option><option value="elev">Elevation</option></select></label>`;host.appendChild(mapControls);
+  // The town captures pointers for orbit/picking. Embedded controls must own their gestures,
+  // otherwise pointer capture retargets button clicks to the map before onclick can run.
+  for(const type of ['pointerdown','pointermove','pointerup','pointercancel','click','dblclick','wheel','keydown','keyup']){
+    mapControls.addEventListener(type,event=>event.stopPropagation());
+  }
+
 
   /* ================= static town parts that follow the terrain ================= */
   const labRoot = new T.Group(); city.add(labRoot);
@@ -318,12 +400,14 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     }
   }
   let mapSerial = 0;
-  function simOptions() { const s = +$('labOrderSeed').value || 7; return { orderSeed: s, agentSeed: s + 4, learning: $('labLearning').checked }; }
-  function loadVisual(v, map) {
+  function simOptions() { const s = +$('labOrderSeed').value || 7; return { continuous:true, orderSeed: s, agentSeed: s + 4, learning: $('labLearning').checked }; }
+  function loadVisual(v, map, {archive=true}={}) {
+    if(v.key==='S')comparison.beforeLoad(v,archive);
     v.map = L.cloneMap(map); v.map._key = ++mapSerial; v.sim = new L.LabSim(v.map, simOptions()); v.acc = 0;
     buildTerrain(v); buildFoundations(v); buildSlopes(v); buildUnder(v); buildSigns(v); buildModels(v);
     for (const g of [v.holeGroup, v.underHoles]) { disposeTree(g); g.clear(); } v.holes.clear();
     for (const [, b] of v.badges) { v.signGroup.remove(b); disposeSprite(b); } v.badges.clear();
+    if(v.key==='S')comparison.begin(v);
   }
 
   const holeMat = toon('#2a1a0e'), rimMat = toon('#8a5a2b'), plugMat = toon('#a7adb6'), beamMat = new T.MeshBasicMaterial({ color: '#ffe6a8', transparent: true, opacity: .35, depthWrite: false });
@@ -366,14 +450,12 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     for (const o of v.sim.orders) if (ACTIVE[o.status]) badge(v, o);
   }
   function syncOverlay(v) {
-    const layer = app.layer, sim = v.sim, show = layer !== 'surface'; v.overlay.visible = show; v.slopes.visible = layer === 'elev'; if (!show) return;
+    const layer = app.layer, sim = v.sim, show = layer !== 'surface'; v.overlay.visible = show; v.slopes.visible = layer === 'elev'; syncUnderHeat(v); if (!show) return;
     const m = v.map, maxE = Math.max(1, ...m.elev.filter((e, i) => m.surface[i] === 'road' || m.surface[i] === 'grass'));
     const rgba = new Float32Array(N * 4);
     for (let i = 0; i < N; i++) {
       const s = m.surface[i], ground = s === 'road' || s === 'grass'; let r = 0, g = 0, b = 0, a = 0;
-      if (layer === 'robotMap') { const val = sim.fleet.risk[i] + sim.fleet.holeField[i]; if (sim.fleet.knownHoles.has(i)) { r = .72; g = .07; b = .07; a = .9; } else if (val > .05) { r = .9; g = .2; b = .18; a = Math.min(.75, val / 3); } }
-      else if (layer === 'ratMap') { const f = sim.colony.food[i], d = sim.colony.danger[i]; if (f > .05 && f >= d) { r = .98; g = .65; b = .1; a = Math.min(.75, f / 3); } else if (d > .05) { r = .2; g = .4; b = .95; a = Math.min(.75, d / 3); } }
-      else if (layer === 'elev' && ground) { const t = m.elev[i] / maxE; r = .92 - .82 * t; g = .96 - .55 * t; b = .94 - .5 * t; a = .72; }
+      [r,g,b,a]=UI.heatColor(sim,m,layer,i,maxE);
       rgba.set([r, g, b, a], i * 4);
     }
     const attr = v.overlay.geometry.getAttribute('color'), nx = W * SUB + 1, ny = H * SUB + 1, arr = attr.array;
@@ -382,6 +464,34 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       arr[k] = rgba[c]; arr[k + 1] = rgba[c + 1]; arr[k + 2] = rgba[c + 2]; arr[k + 3] = rgba[c + 3];
     }
     attr.needsUpdate = true;
+  }
+  function syncUnderHeat(v){
+    const maxE=Math.max(1,...v.map.elev);for(let i=0;i<N;i++){
+      const base=new T.Color(UNDER[v.sim.under[i]]?.[0]||'#c99e6b');const [r,g,b,a]=UI.heatColor(v.sim,v.map,app.layer,i,maxE);
+      if(a)base.lerp(new T.Color(r,g,b),a);v.underCells.setColorAt(i,base);
+    }if(v.underCells.instanceColor)v.underCells.instanceColor.needsUpdate=true;
+  }
+  function drawHeatmaps(){
+    const v=app.tab==='build'?V.E:V.S;if(!v.map||!v.sim)return;
+    if(app.tab==='build'){$('labName').textContent=v.map.name;$('labLin').textContent=(v.map.lineage||[]).join(' → ')}
+    const maxE=Math.max(1,...v.map.elev.filter((e,i)=>['road','grass'].includes(v.map.surface[i])));
+    for(const [id,layer,type] of [['labRobotHeat','robotMap','robot'],['labRatHeat','ratMap','rat'],['labElevationHeat','elev',null]]){
+      const canvas=$(id),ctx=canvas.getContext('2d'),cw=canvas.width/W,ch=canvas.height/H;ctx.clearRect(0,0,canvas.width,canvas.height);
+      for(let i=0;i<N;i++){
+        const ground=v.map.surface[i];ctx.fillStyle=ground==='water'?'#b6ccdf':ground==='house'||ground==='restaurant'?'#bfc9d7':'#e9eef4';ctx.fillRect(i%W*cw,Math.floor(i/W)*ch,cw,ch);
+        const [r,g,b,a]=UI.heatColor(v.sim,v.map,layer,i,maxE);if(a){ctx.fillStyle=`rgba(${Math.round(r*255)},${Math.round(g*255)},${Math.round(b*255)},${a})`;ctx.fillRect(i%W*cw,Math.floor(i/W)*ch,cw,ch)}
+      }
+      if(type)for(const agent of v.sim.agents.filter(a=>a.type===type)){const p=v.sim.pos(agent);ctx.beginPath();ctx.arc((p.x+.5)*cw,(p.y+.5)*ch,2.5,0,Math.PI*2);ctx.fillStyle=type==='robot'?'#224f92':'#745088';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.stroke()}
+      canvas.dataset.mapKey=v.map._key;canvas.dataset.simTime=v.sim.time;
+    }
+  }
+  const eventFeed=new UI.EventFeed();let toastKey='';
+  function updateToasts(now){
+    const list=eventFeed.update(V.S.sim.events,V.S.sim,now),key=V.S.map._key+':'+list.map(item=>item.event.id).join(',');if(key===toastKey)return;toastKey=key;
+    if(eventPanel.dataset.mapKey!==String(V.S.map._key)){eventPanel.replaceChildren();eventPanel.dataset.mapKey=V.S.map._key}
+    const existing=new Map([...eventPanel.children].map(el=>[el.dataset.id,el]));eventPanel.replaceChildren(...list.map(({event})=>{
+      let item=existing.get(String(event.id));if(!item){item=document.createElement('li');item.className='lab-toast';item.dataset.id=event.id;item.dataset.type=event.type;item.textContent=UI.eventText(event.text)}return item;
+    }));
   }
   function surfaceY(v, p) {
     const xi = Math.max(0, Math.min(W - 1, Math.round(p.x))), yi = Math.max(0, Math.min(H - 1, Math.round(p.y))), s = v.map.surface[yi * W + xi];
@@ -409,93 +519,61 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       if (m.bubble.visible) { tagText(m.bubble, a.icon, a.type === 'robot' ? '#c0466b' : a.type === 'rat' ? '#9a5a22' : '#2b7d70'); m.bubble.position.set(p.x - CX, m.name.position.y + (m.name.visible ? .6 : 0), p.y - CZ); }
     }
   }
-  function syncSlow(v) { syncHoles(v); syncBadges(v); syncOverlay(v); if (v.sim.under.join('') !== v.underKey) buildUnder(v); }
+  function syncSlow(v) { syncHoles(v); syncBadges(v); if (v.sim.under.join('') !== v.underKey) buildUnder(v);syncOverlay(v); }
 
   /* ================= Simulate tab ================= */
   function refreshSim(force) {
     const v = V.S, m = v.sim.summary();
     $('labName').textContent = v.map.name; $('labLin').textContent = (v.map.lineage || []).join(' → '); $('labLin').title = $('labLin').textContent;
     if (force && v.map.seed != null) $('labSeed').value = v.map.seed;
-    $('mSr').textContent = pct(m.successRate); $('mAv').textContent = secs(m.avgTime); $('mDs').textContent = m.delivered + '/' + m.stolen + '/' + m.timeout; $('mHo').textContent = m.holesOpen + '·' + m.holesDug + '·' + m.holesPlugged;
+    $('mDelivered').textContent=m.delivered;$('mStolen').textContent=m.stolen;$('mTimeout').textContent=m.timeout;
+    $('mSr').textContent=pct(m.successRate);$('mAv').textContent=secs(m.avgTime);
+    $('mDug').textContent=m.holesDug;$('mThefts').textContent=m.thefts;$('mShoos').textContent=m.shoos;$('mPlugged').textContent=m.holesPlugged;
     const act = v.sim.orders.filter(o => ACTIVE[o.status]).sort((a, b) => a.deadline - b.deadline).slice(0, 6);
     $('labOrders').innerHTML = act.map(o => { const left = Math.max(0, o.deadline - v.sim.time), f = left / R.order.patience;
       return '<div class="lab-order' + (f < .25 ? ' low' : '') + '"><span>' + o.id + ' · ' + o.house.name + ' · ' + (o.status === 'waiting' ? 'waiting' + (o.unreachable ? ' ⚠ unreachable' : '') : o.robot + (o.status === 'carrying' ? ' delivering' : ' to pickup')) + '</span><span class="b"><i style="width:' + Math.round(f * 100) + '%"></i></span><span class="t">' + Math.ceil(left) + 's</span></div>'; }).join('') || '<span style="color:#6a7a90">No active orders.</span>';
     const under = v.sim.rats.filter(r => r.layer === 'under').length;
     $('labFoot').textContent = 't = ' + Math.floor(m.time) + ' s · finished ' + m.finished + '/' + m.total + ' · rats ' + under + ' underground / ' + (v.sim.rats.length - under) + ' above · shoos ' + m.shoos + (m.done ? ' · ✅ round over' : '');
-    $('labLog').innerHTML = v.sim.events.slice(0, 26).map(e => '<li>' + e.time.toFixed(0) + 's · ' + e.text + '</li>').join('');
-    inspect();
+    comparison.update();drawHeatmaps();
   }
-  function inspect() {
-    const el = $('labInspect'), v = app.tab === 'build' ? V.E : V.S;
-    if (app.selected) {
-      const a = v.sim.agents.find(x => x.id === app.selected); if (!a) return;
-      const kind = { robot: 'Delivery dog', rat: 'Rat', person: 'Pedestrian' }[a.type];
-      el.innerHTML = '<b>' + a.id + '</b> · ' + kind + '<br>State <code>' + a.state + '</code>' + (a.busy > 0 ? ' · busy <code>' + a.busyKind + ' ' + a.busy.toFixed(1) + 's</code>' : '') + ' · layer <code>' + a.layer + '</code>' +
-        '<br>Cell <code>' + a.x + ', ' + a.y + '</code> · elevation <code>' + v.map.elev[a.y * W + a.x].toFixed(1) + ' m</code> · walked <code>' + Math.round(a.distance) + ' m</code>' +
-        (a.type === 'robot' ? '<br>Order <code>' + (a.order ? a.order.id + ' → ' + a.order.house.name : 'none') + '</code>' + (a.carrying ? ' · carrying a meal' : '') : '') +
-        (a.type === 'rat' ? '<br>Nest <code>' + a.home + '</code>' + (a.carrying ? ' · carrying a stolen meal' : '') : '');
-      return;
-    }
-    if (!app.cell) return; const c = v.sim.describeCell(app.cell.x, app.cell.y);
-    el.innerHTML = '<b>Cell (' + c.x + ', ' + c.y + ')</b><br>Surface <code>' + c.surface + '</code>' + (c.building ? ' · <code>' + c.building.name + '</code> (' + c.building.type + ')' : '') +
-      '<br>Elevation <code>' + c.elevation.toFixed(1) + ' m</code> · steepest slope <code>' + Math.round(c.maxSlope * 100) + '%</code>' + (c.maxSlope > R.robot.maxSlope ? ' <span class="lab-warn">too steep for robots</span>' : '') +
-      '<br>Underground <code>' + c.underground + '</code> · hole <code>' + (c.hole ? 'yes' : 'no') + '</code><br>Robot map: risk <code>' + c.robotRisk + '</code>' + (c.robotKnowsHole ? ' · known hole' : '') + '<br>Rat map: food <code>' + c.ratFood + '</code> · danger <code>' + c.ratDanger + '</code>';
-  }
-  function loadTown(map) { loadVisual(V.S, map); app.running = false; app.selected = null; app.cell = null; control(); refreshSim(true); }
+  function loadTown(map,options={}) { if(app.tab==='build')setTab('sim'); loadVisual(V.S, map,options); app.running = false; app.selected = null; app.cell = null; control(); refreshSim(true); }
   $('labGen').onclick = () => loadTown(L.generateMap(+$('labSeed').value || 0));
   $('labRand').onclick = () => { $('labSeed').value = 1 + Math.floor(Math.random() * 99999); $('labGen').onclick(); };
   $('labOrig').onclick = () => loadTown(L.townMap());
-  $('labEdit').onclick = () => { loadVisual(V.E, V.S.map); setTab('build'); };
+  $('labEdit').onclick = () => { if(app.tab==='build'){setTab('sim');return}loadVisual(V.E,V.S.map);setTab('build'); };
   for (const id of ['labOrderSeed', 'labLearning']) $(id).onchange = () => loadTown(V.S.map);
 
   function setTab(t) {
-    app.tab = t; for (const b of panel.querySelectorAll('.lab-tabs button')) b.setAttribute('aria-selected', b.dataset.tab === t);
-    for (const s of panel.querySelectorAll('[data-pane]')) s.hidden = s.dataset.pane !== t;
+    app.tab = t; for (const b of panel.querySelectorAll('.lab-tabs button')) b.setAttribute('aria-selected', b.dataset.tab === (t==='build'?'sim':t));
+    for (const s of panel.querySelectorAll('[data-pane]')) s.hidden = s.dataset.pane !== (t==='build'?'sim':t);
     if (t === 'build') { app.running = false; control(); buildCheck(); }
-    if (t === 'evolve') evo.render();
-    app.selected = null; app.cell = null;
+    if (t === 'compare') comparison.render();panel.querySelector('h3').textContent=t==='compare'?'Compare environments':'Memory maps';
+    app.selected = null; app.cell = null;document.body.classList.toggle('lab-editing',t==='build');$('labEdit').textContent=t==='build'?'Exit editing':'Edit in 3D';drawHeatmaps();
   }
   panel.querySelectorAll('.lab-tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
-  function setView(v) { app.view = v; for (const b of panel.querySelectorAll('#labView button')) b.setAttribute('aria-pressed', b.dataset.v === v); }
-  panel.querySelectorAll('#labView button').forEach(b => b.onclick = () => setView(b.dataset.v));
-  const LEGEND = {
-    surface: '<span><i style="background:#9ccb86"></i>lawn</span><span><i style="background:#ebe4d6;border:1px solid #d5cbb8"></i>paving</span><span><i style="background:#c8a275"></i>steep (&gt; 20%: robots can’t)</span><span><i style="background:#2a1a0e"></i>hole</span><span><i style="background:#a7adb6"></i>just plugged</span><span>🍜 restaurant · ⏱ order countdown</span>',
-    robotMap: '<span><i style="background:#e6564c"></i>learned rat risk (stronger = higher)</span><span><i style="background:#b71212"></i>known hole</span>',
-    ratMap: '<span><i style="background:#f9a61a"></i>food memory</span><span><i style="background:#3366f2"></i>danger memory</span>',
-    elev: '<span>heights drawn ×1.6</span><span><i style="background:#eaf3f1"></i>low</span><span><i style="background:#186068"></i>high</span><span><i style="background:#e0531f"></i>slope &gt; 20%</span>',
-  };
-  const UNDER_LEGEND = '<br><span><i style="background:#c99e6b"></i>soil</span><span><i style="background:#5a3d28"></i>tunnel</span><span><i style="background:#d9813f"></i>nest</span><span><i style="background:#9a9da4"></i>rock</span><span><i style="background:#ffe6a8"></i>light through a hole</span>';
-  $('labLayer').onchange = () => { app.layer = $('labLayer').value; $('labLegend').innerHTML = LEGEND[app.layer] + UNDER_LEGEND; };
+  function setView(v){app.view=v==='under'?'under':'surface';for(const b of mapControls.querySelectorAll('[data-v]'))b.setAttribute('aria-pressed',String(b.dataset.v===app.view));}
+  mapControls.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>setView(b.dataset.v));
+  $('labLayer').onchange=()=>{app.layer=$('labLayer').value;for(const v of Object.values(V)){v.overlayLayer=null;syncOverlay(v)}};
 
   /* ================= header controls ================= */
-  const previous = { play: $('play').onclick, step: $('step').onclick, reset: $('reset').onclick, speed: $('speed').onchange };
-  const speedText = [...$('speed').options].map(o => o.textContent);
   function speed() { return $('speed').value === '160' ? 15 : $('speed').value === '1200' ? 1 : 4; }
   function control() {
     if (!app.enabled) return;
-    $('play').textContent = app.running ? 'Pause' : 'Start'; $('step').disabled = app.running;
+    $('play').textContent = app.running ? 'Pause' : 'Start';
     const m = V.S.sim.summary();
-    $('gameHud').textContent = 'Success ' + pct(m.successRate) + ' · Avg ' + secs(m.avgTime) + ' · ' + m.delivered + ' delivered, ' + m.stolen + ' stolen, ' + m.timeout + ' late';
-    $('gameGoal').textContent = 'Environment Lab · ' + V.S.map.name + ' · t = ' + Math.floor(m.time) + ' s';
+    $('gameHud').textContent='';
+    $('gameGoal').textContent = 'Bluehaven · ' + V.S.map.name + ' · t = ' + Math.floor(m.time) + ' s';
   }
-  function setMode(enabled) {
-    app.enabled = enabled; app.running = false; labRoot.visible = enabled; sim.pause(); document.body.classList.toggle('agents-mode', enabled);
-    $('modeSwitch').textContent = enabled ? 'Position workshop' : 'Environment Lab'; panel.hidden = !enabled; splitUi.hidden = !enabled;
-    [...$('speed').options].forEach((o, k) => o.textContent = enabled ? ['Normal 4×', 'Fast 15×', 'Slow 1×'][k] : speedText[k]);
-    if (enabled) control(); else { applyTown(null); sim.setDestination(sim.navigation() || { x: sim.snapshot().x, y: sim.snapshot().y }); window.city3D?.sync(); }
-  }
-  $('modeSwitch').onclick = () => setMode(!app.enabled);
-  $('play').onclick = () => { if (!app.enabled) return previous.play(); if (app.tab === 'build') setTab('sim'); if (V.S.sim.done) loadVisual(V.S, V.S.map); app.running = !app.running; control(); };
-  $('step').onclick = () => { if (!app.enabled) return previous.step(); app.running = false; V.S.sim.step(5); control(); refreshSim(); };
-  $('reset').onclick = () => { if (!app.enabled) return previous.reset(); loadTown(V.S.map); };
-  $('speed').onchange = () => { if (!app.enabled) previous.speed(); };
-  $('labCollapse').onclick = () => { const c = panel.classList.toggle('collapsed'); $('labCollapse').textContent = c ? '‹ Lab' : 'Hide ›'; };
+  $('play').onclick = () => { if (app.tab === 'build') setTab('sim'); if (V.S.sim.done) loadVisual(V.S, V.S.map); app.running = !app.running; control(); };
+  $('reset').onclick = () => { loadTown(V.S.map,{archive:false}); };
+  $('speed').onchange = null;
+  $('labCollapse').onclick = () => { const c = panel.classList.toggle('collapsed');document.body.classList.toggle('lab-mem-collapsed',c);$('labCollapse').textContent = c ? '‹ Lab' : 'Hide ›';$('labCollapse').setAttribute('aria-expanded',String(!c)); };
 
   /* ================= Build ================= */
   const TOOLS = { t: [['raise', 'Raise +0.5 m'], ['lower', 'Lower −0.5 m'], ['smooth', 'Smooth'], ['zero', 'Level to 0 m']], g: [['lawn', 'Lawn'], ['pave', 'Pave'], ['rock', 'Rock (under)'], ['soil', 'Soil (under)']], b: [['restaurant', 'Make restaurant'], ['house', 'Make house']] };
   let tool = 'raise';
-  for (const [g, list] of Object.entries(TOOLS)) panel.querySelector('[data-group="' + g + '"]').innerHTML = list.map(([k, n]) => '<button data-tool="' + k + '" aria-pressed="' + (k === tool) + '">' + n + '</button>').join('');
-  panel.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; panel.querySelectorAll('[data-tool]').forEach(o => o.setAttribute('aria-pressed', o === b)); });
+  for (const [g, list] of Object.entries(TOOLS)) buildPanel.querySelector('[data-group="' + g + '"]').innerHTML = list.map(([k, n]) => '<button data-tool="' + k + '" aria-pressed="' + (k === tool) + '">' + n + '</button>').join('');
+  buildPanel.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { if(app.tab!=='build')$('labEdit').onclick();tool = b.dataset.tool; buildPanel.querySelectorAll('[data-tool]').forEach(o => o.setAttribute('aria-pressed', o === b)); });
   function paint(cx, cy) {
     const m = L.cloneMap(V.E.map), r = tool === 'restaurant' || tool === 'house' ? 0 : +$('bBrush').value, done = new Set();
     const blockAt = (x, y) => m.blocks?.find(b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.d);
@@ -529,99 +607,124 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     out.push('<p>' + V.E.map.name + ' · ' + s.houses.length + ' houses · ' + s.restaurants.length + ' restaurants · ' + s.rats.length + ' rats · highest ground ' + Math.max(...V.E.map.elev.filter((e, i) => V.E.map.surface[i] === 'road' || V.E.map.surface[i] === 'grass')).toFixed(1) + ' m</p>');
     $('bCheck').innerHTML = out.join('');
   }
-  $('bLayer').onchange = () => { };
-  $('bOriginal').onclick = () => { loadVisual(V.E, L.townMap()); buildCheck(); };
-  $('bGen').onclick = () => { loadVisual(V.E, L.generateMap(+$('bSeed').value || 1, { relief: +$('bRelief').value, restaurants: +$('bRest').value })); buildCheck(); };
+  $('bOriginal').onclick = () => { setTab('build');loadVisual(V.E, L.townMap()); buildCheck(); };
+  $('bGen').onclick = () => { setTab('build');loadVisual(V.E, L.generateMap(+$('bSeed').value || 1, { relief: +$('bRelief').value, restaurants: +$('bRest').value })); buildCheck(); };
   $('bRand').onclick = () => { $('bSeed').value = 1 + Math.floor(Math.random() * 99999); $('bGen').onclick(); };
   $('bExport').onclick = () => { const m = { ...V.E.map }; delete m._key; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(m)], { type: 'application/json' })); a.download = 'bluehaven-' + m.name.replace(/[^\w-]+/g, '_') + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
-  $('bImport').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const m = JSON.parse(await f.text()); if (m.w !== W || m.h !== H || m.surface?.length !== N || m.elev?.length !== N || m.under?.length !== N) throw new Error('expected a ' + W + ' × ' + H + ' Bluehaven map'); m.lineage = m.lineage || ['imported']; loadVisual(V.E, m); buildCheck(); } catch (err) { $('bCheck').innerHTML = '<div class="lab-warn">Import failed: ' + err.message + '</div>'; } e.target.value = ''; };
+  $('bImport').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const m = JSON.parse(await f.text()); if (m.w !== W || m.h !== H || m.surface?.length !== N || m.elev?.length !== N || m.under?.length !== N) throw new Error('expected a ' + W + ' × ' + H + ' Bluehaven map'); m.lineage = m.lineage || ['imported']; setTab('build');loadVisual(V.E, m); buildCheck(); } catch (err) { $('bCheck').innerHTML = '<div class="lab-warn">Import failed: ' + err.message + '</div>'; } e.target.value = ''; };
   $('bEval').onclick = () => { $('bEvalOut').textContent = 'Evaluating…'; setTimeout(() => { const m = L.evaluate(V.E.map, { learning: $('labLearning').checked }); $('bEvalOut').innerHTML = '2 order sets · success <b>' + pct(m.successRate) + '</b> · avg delivery <b>' + secs(m.avgTime) + '</b> · stolen ' + m.stolen + ' · late ' + m.timeout + ' · holes dug ' + m.holesDug; }, 30); };
   $('bRun').onclick = () => { loadTown(V.E.map); setTab('sim'); };
 
-  /* ================= Evolve ================= */
-  const evo = {
-    results: [], sel: null, timer: null, it: null,
-    start() { this.stop(); this.results = []; this.sel = null; const runs = +$('evoRuns').value, base = +$('labOrderSeed').value || 7;
-      this.it = L.evolve({ seed: +$('evoSeed').value || 1, epochs: Math.max(2, Math.min(60, +$('evoEpochs').value || 12)), relief: +$('evoRelief').value, orderSeeds: Array.from({ length: runs }, (_, k) => base + k), learning: $('labLearning').checked });
-      $('evoStart').disabled = true; $('evoStop').disabled = false; this.next(); },
-    next() { const r = this.it.next(); if (r.done) { this.stop(); const b = this.best(); $('evoStatus').textContent = 'Done · best is epoch ' + b + ' (' + pct(this.results[b].metrics.successRate) + ', ' + secs(this.results[b].metrics.avgTime) + ').'; return; }
-      this.results.push(r.value); this.sel = this.results.length - 1; $('evoStatus').textContent = 'Evaluated ' + this.results.length + ' environment(s)…'; this.render(); this.timer = setTimeout(() => this.next(), 15); },
-    stop() { clearTimeout(this.timer); $('evoStart').disabled = false; $('evoStop').disabled = true; },
-    best() { let b = 0; this.results.forEach((r, k) => { if (r.metrics.fitness > this.results[b].metrics.fitness) b = k; }); return b; },
-    render() {
-      const res = this.results, b = res.length ? this.best() : -1;
-      $('evoTable').innerHTML = res.map((r, k) => '<tr data-k="' + k + '" class="' + (k === this.sel ? 'sel' : '') + '"><td>' + r.epoch + (k === b ? '★' : '') + '</td><td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + r.map.lineage.join(' → ') + '">' + r.map.lineage[r.map.lineage.length - 1] + '</td><td>' + pct(r.metrics.successRate) + '</td><td>' + (r.metrics.avgTime == null ? '—' : Math.round(r.metrics.avgTime) + 's') + '</td><td>' + r.metrics.stolen + '</td><td>' + r.metrics.timeout + '</td><td><span class="pill' + (r.accepted ? '' : ' no') + '">' + (r.accepted ? 'kept' : 'dropped') + '</span></td></tr>').join('');
-      panel.querySelectorAll('#evoTable tr').forEach(tr => tr.onclick = () => { this.sel = +tr.dataset.k; this.render(); });
-      chart($('evoChartS'), res, r => r.metrics.successRate == null ? null : r.metrics.successRate * 100, r => r.bestMetrics.successRate * 100, v => Math.round(v) + '%', [0, 100]);
-      chart($('evoChartT'), res, r => r.metrics.avgTime, r => r.bestMetrics.avgTime, v => Math.round(v) + 's');
-      for (const id of ['evoLoad', 'evoToBuild']) $(id).disabled = this.sel == null;
+  /* ================= Saved environment comparisons (no background simulations) ================= */
+  let storage=null;try{storage=window.localStorage}catch{}
+  const history=new UI.ComparisonHistory({storage});let runSerial=0;
+  const comparison={
+    current:null,wantCapture:false,lastRender:'',
+    begin(v){
+      const map=L.cloneMap(v.map);delete map._key;
+      this.current={id:Date.now()+'-'+(++runSerial),map,options:{orderSeed:v.sim.orderSeed,agentSeed:v.sim.agentSeed,learning:v.sim.learning},preview:null,elapsed:0,progress:0,metrics:v.sim.summary(),benchmark:null};
+      this.wantCapture=true;this.lastRender='';this.render();
+    },
+    update(){
+      if(!this.current)return;const s=V.S.sim;this.current.progress=s.benchmarkOrders.length;
+      if(s.benchmarkResult&&!this.current.benchmark){
+        this.current.benchmark={...s.benchmarkResult};this.current.metrics=s.summary();this.current.elapsed=s.time;
+        history.consider(this.current);this.wantCapture=true;this.lastRender='';
+      }
+      this.render();
+    },
+    beforeLoad(v,archive=true){
+      if(!this.current||!v.sim)return;this.update();
+      if(archive){if(this.renderer){this.wantCapture=true;this.capture(this.renderer,this.scene,false)}this.current.elapsed=v.sim.time;this.current.metrics=v.sim.summary();this.current.progress=v.sim.benchmarkOrders.length;history.remember(this.current)}
+    },
+    capture(renderer,scene,updateSaved=true){
+      if(!this.wantCapture||!this.current||!renderer.domElement||!renderer.getSize)return;
+      const v=V.S,oldLayer=app.layer,viewport=renderer.getViewport(new T.Vector4()),scissor=renderer.getScissor(new T.Vector4()),scissorTest=renderer.getScissorTest();
+      try{
+        const size=renderer.getSize(new T.Vector2()),width=Math.min(size.x,size.y*1.6),height=width/1.6;if(width<1)return;
+        const camera=new T.OrthographicCamera(-35.2,35.2,22,-22,.1,220);camera.position.set(43,60,53);camera.lookAt(0,0,0);camera.updateProjectionMatrix();
+        app.layer='surface';pass(v,'surface',lastNow);renderer.setViewport(0,0,width,height);renderer.setScissor(0,0,width,height);renderer.setScissorTest(true);renderer.render(scene,camera);
+        const canvas=document.createElement('canvas');canvas.width=384;canvas.height=240;const ctx=canvas.getContext('2d'),ratio=renderer.getPixelRatio();
+        ctx.drawImage(renderer.domElement,0,renderer.domElement.height-height*ratio,width*ratio,height*ratio,0,0,384,240);
+        this.current.preview=canvas.toDataURL('image/webp',.78);if(updateSaved)history.updatePreview(this.current.id,this.current.preview);this.lastRender='';
+      }catch{ /* A blocked screenshot does not interrupt the running city. */ }
+      finally{app.layer=oldLayer;v.overlayLayer=null;renderer.setViewport(viewport);renderer.setScissor(scissor);renderer.setScissorTest(scissorTest);this.wantCapture=false;}
+      this.render();
+    },
+    render(){
+      if(!this.current)return;const s=V.S.sim,live=s.summary(),options=this.current.options,best=history.bestFor(options),previous=history.previous;
+      const liveFitness=L.fitness(live);$('compareLive').textContent='Live Fitness '+(Number.isFinite(liveFitness)?liveFitness.toFixed(1):'—')+' · Benchmark progress '+Math.min(20,s.benchmarkOrders.length)+'/20 · Simulation continues';
+      const key=history.revision+':'+this.current.id;if(key===this.lastRender)return;this.lastRender=key;
+      renderComparisonCard('best',best);renderComparisonCard('previous',previous);
+      $('compareNote').textContent=best&&previous&&best.id===previous.id?'Both cards show the same environment: the previous environment is also the best so far.':previous&&UI.comparisonConfig(previous.options)!==UI.comparisonConfig(options)?'The previous environment used different order or learning settings; its score is for reference only.':'Best scores compare the first 20 resolved orders using the same order seed and learning settings.';
     },
   };
-  function chart(svg, res, cand, best, fmt, fixed) {
-    const w = 360, h = 150, m = { l: 38, r: 8, t: 22, b: 20 }; svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
-    const vals = res.flatMap(r => [cand(r), best(r)]).filter(v => v != null);
-    let lo = fixed ? fixed[0] : Math.min(...vals), hi = fixed ? fixed[1] : Math.max(...vals); if (!vals.length) { lo = 0; hi = 1; } if (hi - lo < 1) { hi += 1; lo -= 1; } if (!fixed) { const p = (hi - lo) * .15; lo = Math.max(0, lo - p); hi += p; }
-    const n = Math.max(2, res.length), X = k => m.l + (w - m.l - m.r) * k / (n - 1), Y = v => m.t + (h - m.t - m.b) * (1 - (v - lo) / (hi - lo));
-    let s = '';
-    for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4; s += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + Y(v) + '" y2="' + Y(v) + '" stroke="#ebe5d9"/><text x="' + (m.l - 5) + '" y="' + (Y(v) + 4) + '" text-anchor="end" font-size="10" fill="#5b6f8a">' + fmt(v) + '</text>'; }
-    res.forEach((r, k) => { if (n <= 16 || k % Math.ceil(n / 10) === 0) s += '<text x="' + X(k) + '" y="' + (h - 5) + '" text-anchor="middle" font-size="10" fill="#5b6f8a">' + r.epoch + '</text>'; });
-    const pts = res.map((r, k) => best(r) == null ? null : X(k) + ',' + Y(best(r))).filter(Boolean);
-    if (pts.length) s += '<polyline points="' + pts.join(' ') + '" fill="none" stroke="#2f6fd0" stroke-width="2" stroke-linejoin="round"/>';
-    res.forEach((r, k) => { const v = cand(r); if (v == null) return; s += '<circle cx="' + X(k) + '" cy="' + Y(v) + '" r="4" fill="' + (r.accepted ? '#2f6fd0' : '#fff') + '" stroke="' + (r.accepted ? '#fff' : '#8aa4c8') + '" stroke-width="2"/>'; });
-    s += '<g font-size="10" fill="#1f3a63"><line x1="' + (w - 200) + '" x2="' + (w - 182) + '" y1="9" y2="9" stroke="#2f6fd0" stroke-width="2"/><text x="' + (w - 178) + '" y="12">best so far</text><circle cx="' + (w - 105) + '" cy="9" r="3.5" fill="#fff" stroke="#8aa4c8" stroke-width="2"/><text x="' + (w - 97) + '" y="12">epoch candidate</text></g>';
-    s += '<line class="x" y1="' + m.t + '" y2="' + (h - m.b) + '" stroke="#9fb2cc" stroke-dasharray="3 3" visibility="hidden"/>';
-    svg.innerHTML = s;
-    const tip = svg.parentElement.querySelector('.lab-tip'), x = svg.querySelector('.x');
-    svg.onmousemove = e => { if (!res.length) return; const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * w / r.width, k = Math.max(0, Math.min(res.length - 1, Math.round((px - m.l) / ((w - m.l - m.r) / (n - 1))))), it = res[k];
-      x.setAttribute('x1', X(k)); x.setAttribute('x2', X(k)); x.setAttribute('visibility', 'visible'); tip.style.display = 'block';
-      tip.innerHTML = 'Epoch ' + it.epoch + ' · ' + (it.accepted ? 'kept' : 'dropped') + '<br>candidate ' + (cand(it) == null ? '—' : fmt(cand(it))) + ' · best ' + (best(it) == null ? '—' : fmt(best(it))) + '<br>' + it.map.lineage[it.map.lineage.length - 1];
-      tip.style.left = Math.min(r.width - 190, X(k) / w * r.width + 10) + 'px'; tip.style.top = '40px'; };
-    svg.onmouseleave = () => { tip.style.display = 'none'; x.setAttribute('visibility', 'hidden'); };
+  function renderComparisonCard(slot,record){
+    const el=$('compare-'+slot);el.querySelector('button').disabled=!record;
+    const image=el.querySelector('img'),placeholder=el.querySelector('.compare-placeholder'),hasPreview=!!record?.preview?.startsWith('data:image/');
+    image.hidden=!hasPreview;placeholder.hidden=hasPreview;if(hasPreview)image.src=record.preview;else image.removeAttribute('src');
+    el.querySelector('.compare-name').textContent=record?record.map.name:'No record yet';
+    el.querySelector('.compare-score').textContent=record?.benchmark?record.benchmark.fitness.toFixed(1):'—';
+    el.querySelector('.compare-state').textContent=record?.benchmark?'First 20 orders · Fixed Fitness':record?'Unscored · '+record.progress+'/20 orders':'Recorded after 20 resolved orders';
+    el.querySelector('.compare-detail').textContent=record?(record.benchmark?'Delivered '+record.benchmark.delivered+' · Stolen '+record.benchmark.stolen+' · Timed out '+record.benchmark.timeout+' · Success '+pct(record.benchmark.successRate)+' · Average '+secs(record.benchmark.avgTime):'Benchmark not reached; excluded from best-score rankings.'):slot==='best'?'Waiting for the first environment to reach the benchmark.':'Generate or run another environment to save the previous city here.';
+    el.querySelector('.compare-meta').textContent=record?'Seed '+(record.map.seed??'original')+' · Order '+record.options.orderSeed+' · Learning '+(record.options.learning?'on':'off')+' · Runtime '+Math.round(record.elapsed)+' s':'';
   }
-  $('evoStart').onclick = () => evo.start(); $('evoStop').onclick = () => { evo.stop(); $('evoStatus').textContent = 'Stopped after ' + evo.results.length + ' environment(s).'; };
-  $('evoRegen').onclick = () => { $('evoSeed').value = 1 + Math.floor(Math.random() * 99999); evo.start(); };
-  $('evoLoad').onclick = () => { loadTown(evo.results[evo.sel].map); setTab('sim'); };
-  $('evoToBuild').onclick = () => { loadVisual(V.E, evo.results[evo.sel].map); setTab('build'); };
-
-  /* ================= influence diagram ================= */
-  (function () {
-    const NODES = { person: [80, 50, 'Pedestrian', '#328d80'], hole: [290, 50, 'Hole', '#5a3d28'], robot: [80, 230, 'Delivery dog', '#285ca2'], rat: [290, 230, 'Rat', '#8e5aa8'] };
-    const E = [['person', 'hole', 'plug', 0], ['rat', 'hole', 'dig / use', 0], ['person', 'rat', 'shoo', 0, false, .3], ['rat', 'robot', 'steal meal', 24], ['robot', 'rat', 'meal scent', 24], ['person', 'robot', 'dog yields', 0], ['robot', 'hole', 'learn & avoid', 0, true, .72]];
-    let s = '<svg viewBox="0 0 370 280" style="width:100%" role="img" aria-label="Influence diagram between pedestrians, rats, delivery dogs and holes"><defs><marker id="labAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6f8a"/></marker></defs>';
-    for (const [a, b, label, bend, dash, lt = .5] of E) {
-      const [x1, y1] = NODES[a], [x2, y2] = NODES[b], dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
-      const sx = x1 + ux * 50, sy = y1 + uy * 26, ex = x2 - ux * 54, ey = y2 - uy * 28, mx = (sx + ex) / 2 - uy * bend, my = (sy + ey) / 2 + ux * bend;
-      s += '<path d="M' + sx + ' ' + sy + ' Q' + (2 * mx - (sx + ex) / 2) + ' ' + (2 * my - (sy + ey) / 2) + ' ' + ex + ' ' + ey + '" fill="none" stroke="#5b6f8a" stroke-width="1.5" marker-end="url(#labAr)"' + (dash ? ' stroke-dasharray="5 4"' : '') + '/>';
-      const tx = sx + (ex - sx) * lt - uy * bend, ty = sy + (ey - sy) * lt + ux * bend;
-      s += '<text x="' + tx + '" y="' + (ty + 4) + '" text-anchor="middle" font-size="11" fill="#1f3a63" stroke="#fff" stroke-width="4" paint-order="stroke">' + label + '</text>';
-    }
-    for (const [x, y, name, c] of Object.values(NODES)) s += '<rect x="' + (x - 50) + '" y="' + (y - 18) + '" width="100" height="36" rx="11" fill="' + c + '"/><text x="' + x + '" y="' + (y + 5) + '" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">' + name + '</text>';
-    $('labInfluence').innerHTML = s + '</svg>';
-    const nm = { person: 'Pedestrian', rat: 'Rat', robot: 'Delivery dog', hole: 'Hole' };
-    $('labInfluenceList').innerHTML = L.INFLUENCES.map(f => '<li><b>' + nm[f.from] + ' → ' + nm[f.to] + '</b> (' + f.kind + '): ' + f.effect + '</li>').join('');
-  })();
+  for(const slot of ['best','previous'])$('compare-'+slot).querySelector('button').onclick=()=>{
+    const record=slot==='best'?history.bestFor(comparison.current.options):history.previous;if(!record)return;
+    $('labOrderSeed').value=record.options.orderSeed;$('labLearning').checked=record.options.learning;
+    loadTown(record.map,{archive:false});setTab('sim');setView('surface');
+  };
 
   /* ================= start ================= */
   loadVisual(V.S, L.generateMap(12)); loadVisual(V.E, L.townMap());
-  setTab('sim'); setView('split'); $('labLayer').onchange(); setMode(true); refreshSim(true);
+  app.enabled=true;app.running=false;labRoot.visible=true;sim.pause();
+  document.body.classList.add('agents-mode','lab-mode');
+  [...$('speed').options].forEach((option,index)=>option.textContent=['Normal 4×','Fast 15×','Slow 1×'][index]);
+  setTab('sim');setView('surface');$('labLayer').onchange();control();refreshSim(true);
 
-  let slowAt = 0, uiAt = 0, viewport = null;
-  function panes() {
-    if (app.tab === 'build') return [{ v: V.E, pane: $('bLayer').value === 'under' ? 'under' : 'surface' }];
-    return app.view === 'split' ? [{ v: V.S, pane: 'surface' }, { v: V.S, pane: 'under' }] : [{ v: V.S, pane: app.view }];
-  }
+  let slowAt = 0, uiAt = 0;
+  function panes(){return [{v:app.tab==='build'?V.E:V.S,pane:app.view}]}
   function chosenAgent() {
     const v = app.tab === 'build' ? V.E : V.S, a = app.selected && v.sim.agents.find(x => x.id === app.selected);
     if (a) { const p = v.sim.pos(a); return { x: p.x, y: p.y }; } const d = v.sim.robots[0]; return d ? { x: d.x, y: d.y } : { x: CX, y: CZ };
   }
+  const distanceLines = new T.Group();labRoot.add(distanceLines);
+  let distanceStamp='',distanceAt=-Infinity;
+  function showDistances(v,pane,now){
+    distanceLines.visible=!comparison.wantCapture;
+    const stamp=v.map._key+':'+pane+':'+$('distanceRobot').value+':'+$('distanceRat').value;
+    if(stamp===distanceStamp && now-distanceAt<100)return;
+    distanceStamp=stamp;distanceAt=now;
+    while(distanceLines.children.length){const line=distanceLines.children[0];distanceLines.remove(line);line.geometry.dispose();line.material.dispose();}
+    const project=p=>new T.Vector3(p.x-CX,(pane==='surface'?p.z*U*VZ:underTop(v.sim,Math.round(p.y)*W+Math.round(p.x))+(p.layer==='surface'?R.groundDepth*U*VZ:0))+.22,p.y-CZ);
+    for(const [type,id] of [['robot','Robot'],['rat','Rat']]){
+      const select=$('distance'+id),agents=v.sim.agents.filter(a=>a.type===type),old=select.value;
+      if(select.dataset.agents!==agents.map(a=>a.id).join(',')){
+        select.innerHTML=agents.map(a=>`<option value="${a.id}">${a.id}</option>`).join('');select.dataset.agents=agents.map(a=>a.id).join(',');
+        if(agents.some(a=>a.id===old))select.value=old;
+      }
+      const a=agents.find(a=>a.id===select.value)||agents[0],m=v.sim.distanceMetrics(a);
+      const out=$('distance'+id+'Value');
+      if(!m){out.textContent='No active target';delete out.dataset.straight;delete out.dataset.route;continue;}
+      const fmt=x=>x==null?'No route':x.toFixed(1)+' m';
+      out.textContent=`Straight ${fmt(m.straight)} · Route ${fmt(m.route)}`;
+      out.title=`Target (${m.goal.x}, ${m.goal.y}) · ${m.goal.layer} · ${a.state}`;
+      out.dataset.straight=String(m.straight);out.dataset.route=String(m.route);
+      const add=(points,color,dashed)=>{
+        if(!points||points.length<2)return;
+        const material=dashed?new T.LineDashedMaterial({color,dashSize:.25,gapSize:.16,depthTest:false,transparent:true,opacity:.9}):new T.LineBasicMaterial({color,depthTest:false,transparent:true,opacity:.85});
+        const line=new T.Line(new T.BufferGeometry().setFromPoints(points.map(project)),material);if(dashed)line.computeLineDistances();line.renderOrder=15;distanceLines.add(line);
+      };
+      add([m.from,m.goal],0xf09a35,true);add(m.points,0x298be8,false);
+    }
+  }
   const hiddenInUnder = () => [...buildings, ...liftables];
   function pass(v, pane, now) {
     for (const k of ['S', 'E']) { V[k].surface.visible = V[k] === v && pane === 'surface'; V[k].under.visible = V[k] === v && pane === 'under'; V[k].agents.visible = V[k] === v; }
-    const savedLayer = app.layer; if (app.tab === 'build') app.layer = $('bLayer').value === 'elev' ? 'elev' : 'surface';
     if (v.overlayLayer !== app.layer) { v.overlayLayer = app.layer; syncOverlay(v); }
-    app.layer = savedLayer;
     applyTown(v.map); bridgeGroup.visible = canal.visible = pane === 'surface';
     placeAgents(v, pane, now);
+    showDistances(v,pane,now);
     const a = app.selected && app.selPane === pane && v.sim.agents.find(x => x.id === app.selected);
     selRing.visible = !!a && v.models.get(a.id)?.model.visible; if (selRing.visible) selRing.position.copy(v.models.get(a.id).model.position).add(tmpV.set(0, .06, 0));
     const c = app.cell && app.cell.pane === pane; cellMark.visible = !!c;
@@ -629,10 +732,6 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     if (pane === 'under') for (const o of hiddenInUnder()) { o.userData.pv = o.visible; o.visible = false; }
   }
   function unpass(pane) { if (pane === 'under') for (const o of hiddenInUnder()) o.visible = o.userData.pv; }
-  function splitWidth(full) {
-    if (panel.hidden || panel.classList.contains('collapsed') || window.innerWidth < 900) return full;
-    const hr = host.getBoundingClientRect(), pr = panel.getBoundingClientRect(); return Math.max(full * .5, Math.min(full, pr.left - hr.left - 10));
-  }
   let lastNow = 0;
   return {
     active: () => app.enabled, selected: chosenAgent, engine: null, encounterView: () => null,
@@ -643,44 +742,28 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
         if (v.sim.done) { app.running = false; control(); }
       }
       if (now - slowAt > 250) { slowAt = now; for (const { v } of panes()) { syncSlow(v); v.overlayLayer = app.layer; } }
-      if (now - uiAt > 300) { uiAt = now; if (app.tab !== 'build') refreshSim(); else inspect(); control(); }
-      splitUi.style.display = app.tab !== 'build' && app.view === 'split' ? '' : 'none';
-      if (viewport) { splitUi.querySelector('.div').style.left = viewport.half + 'px'; splitUi.querySelector('.tag.U').style.left = (viewport.half + 14) + 'px'; }
+      if (now - uiAt > 300) { uiAt = now; if (app.tab !== 'build') refreshSim(); else drawHeatmaps(); control(); }
+      updateToasts(now);
       return { agent: chosenAgent(), closeup: null };
     },
     render(renderer, scene, camera) {
-      const size = renderer.getSize(new T.Vector2()), list = panes();
-      if (list.length === 1) { viewport = null; pass(list[0].v, list[0].pane, lastNow); renderer.render(scene, camera); unpass(list[0].pane); return; }
-      const half = Math.floor(splitWidth(size.x) / 2), left = camera.left, right = camera.right, aspect = half / size.y;
-      camera.left = -camera.top * aspect; camera.right = camera.top * aspect; camera.updateProjectionMatrix();
-      renderer.setScissorTest(true);
-      list.forEach(({ v, pane }, k) => { pass(v, pane, lastNow); renderer.setViewport(k * half, 0, half, size.y); renderer.setScissor(k * half, 0, half, size.y); renderer.render(scene, camera); unpass(pane); });
-      renderer.setScissorTest(false); renderer.setViewport(0, 0, size.x, size.y);
-      viewport = { half, width: size.x, left: -camera.top * aspect, right: camera.top * aspect };
-      camera.left = left; camera.right = right; camera.updateProjectionMatrix();
+      const [{v,pane}]=panes();comparison.renderer=renderer;comparison.scene=scene;if(v.key==='S')comparison.capture(renderer,scene);pass(v,pane,lastNow);renderer.render(scene,camera);unpass(pane);
     },
     hide() { labRoot.visible = false; applyTown(null); },
     pick(ray, ev) {
       const list = panes(); let { v, pane } = list[0];
-      if (list.length === 2 && ev && viewport) {
-        const px = ev.fx * viewport.width; if (px >= 2 * viewport.half) return false; const right = px >= viewport.half; ({ v, pane } = list[right ? 1 : 0]);
-        const fx = (px - (right ? viewport.half : 0)) / viewport.half, l = ev.camera.left, r = ev.camera.right;
-        ev.camera.left = viewport.left; ev.camera.right = viewport.right; ev.camera.updateProjectionMatrix();
-        ray.setFromCamera(new T.Vector2(fx * 2 - 1, -ev.fy * 2 + 1), ev.camera);
-        ev.camera.left = l; ev.camera.right = r; ev.camera.updateProjectionMatrix();
-      }
       pass(v, pane, lastNow); labRoot.updateMatrixWorld(true);
       let cell = null;
       try {
         if (app.tab !== 'build') {
           const hits = ray.intersectObjects([...v.models.values()].map(m => m.model).filter(m => m.visible), true);
-          if (hits.length) { let o = hits[0].object; while (o && !o.userData.agentId) o = o.parent; if (o) { app.selected = o.userData.agentId; app.selPane = pane; app.cell = null; inspect(); return true; } }
+          if (hits.length) { let o = hits[0].object; while (o && !o.userData.agentId) o = o.parent; if (o) { app.selected = o.userData.agentId; app.selPane = pane; app.cell = null; return true; } }
         }
         const target = pane === 'surface' ? v.terrain : v.underCells, hit = ray.intersectObject(target, false)[0]; if (!hit) return false;
         cell = pane === 'surface' ? { x: Math.max(0, Math.min(W - 1, Math.round(hit.point.x + CX))), y: Math.max(0, Math.min(H - 1, Math.round(hit.point.z + CZ))) } : { x: hit.instanceId % W, y: (hit.instanceId / W) | 0 };
       } finally { unpass(pane); }
       if (app.tab === 'build') { paint(cell.x, cell.y); return true; }
-      app.selected = null; app.cell = { ...cell, pane }; inspect(); return true;
+      app.selected = null; app.cell = { ...cell, pane }; return true;
     },
   };
 };
