@@ -6,14 +6,22 @@ const T=require(root+'/three.min.js'),L=require(root+'/lab-engine.js'),UI=requir
 const {window}=parseHTML(fs.readFileSync(root+'/index.html','utf8'));const document=window.document;
 Object.defineProperty(window.HTMLSelectElement.prototype,'value',{get(){return this._value??this.querySelector('option[selected]')?.value??this.querySelector('option')?.value??''},set(value){this._value=String(value)},configurable:true});
 Object.defineProperty(window.HTMLSelectElement.prototype,'options',{get(){return this.querySelectorAll('option')},configurable:true});
-window.HTMLCanvasElement.prototype.getContext=function(){if(!this._ctx){const canvas=this;this._ctx=new Proxy({canvas,fillRect(){canvas._draws=(canvas._draws||0)+1},createLinearGradient(){return {addColorStop(){}}}},{get(o,k){return k in o?o[k]:()=>{}}})}return this._ctx};
+window.HTMLCanvasElement.prototype.getContext=function(){if(!this._ctx){const canvas=this;this._ctx=new Proxy({canvas,fillRect(){canvas._draws=(canvas._draws||0)+1},createLinearGradient(){return {addColorStop(){}}},measureText(text){return {width:text.length*24}}},{get(o,k){return k in o?o[k]:()=>{}}})}return this._ctx};
 window.BluehavenLab=L;window.BluehavenLabUI=UI;
 const context={window,document,BluehavenTerrain:require(root+'/terrain.js'),T,console,URL,Blob,setTimeout:()=>1,clearTimeout(){}};vm.createContext(context);vm.runInContext(fs.readFileSync(root+'/lab3d-view.js','utf8'),context);
 const scene=new T.Scene(),city=new T.Group();scene.add(city);
 const map=L.townMap(),world=Array.from({length:38},(_,y)=>Array.from({length:32},(_,x)=>['house','restaurant'].includes(map.surface[y*32+x])?'building':'road'));
 const sim={world,pause(){},setDestination(){},navigation(){return null},snapshot(){return {x:16,y:21}}};
 const model=()=>{const g=new T.Group();g.add(new T.Mesh(new T.BoxGeometry(.3,.5,.3),new T.MeshStandardMaterial()));return g};
-const view=window.attachAgentsView({T,city,sim,bot:model(),rat:model(),pedestrians:new Map([['p',{group:model()}]]),CX:15.5,CZ:18.5,tiles:[],buildings:[],sites:[]});
+sim.campusBlocks=['rowhouse','shop'].map(kind=>map.blocks.find(block=>block.kind===kind));
+const catalog=sim.campusBlocks.map(block=>{
+  const building=model();
+  building.userData.name=block.name;
+  city.add(building);
+  building.updateMatrixWorld(true);
+  return building;
+});
+const view=window.attachAgentsView({T,city,sim,bot:model(),rat:model(),pedestrians:new Map([['p',{group:model()}]]),CX:15.5,CZ:18.5,tiles:[],buildings:catalog,sites:[]});
 const $=id=>document.getElementById(id),app=window.labApp;
 assert.equal(app.view,'surface');assert(!document.querySelector('.lab-split'));
 assert($('labBuildPanel').contains($('labGen')));assert($('labBuildPanel').contains($('bRun')));
@@ -79,4 +87,75 @@ for(let i=0;i<4;i++){
 }
 // Only the main scene is rendered when switching layers.
 assert.deepEqual(rendered,Array.from({length:8},(_,i)=>({surface:i%2===1,under:i%2===0})));
-console.log('PASS: gesture isolation, repeated surface/underground renders, no workshop entry, three ordered performance rows, map-local filtered events, heatmap controls, Build, fixed-score comparisons, previous/unscored history and event expiry.');
+// A placement and participant edits belong to the draft until Start.
+const originalRun=app.V.S.sim;
+$('labEdit').onclick();
+for(const [type,value] of [['robot',2],['person',0],['rat',6]]){
+  $('count-'+type).value=String(value);
+  $('count-'+type).onchange({target:$('count-'+type)});
+}
+assert.equal(app.V.S.sim,originalRun);
+assert.deepEqual([app.V.E.sim.robots.length,app.V.E.sim.people.length,app.V.E.sim.rats.length],[2,0,6]);
+document.querySelector('[data-v="under"]').onclick();
+$('bBrush').value='0';
+const soil=app.V.E.map.under.findIndex((kind,i)=>kind==='soil'&&!app.V.E.sim.nests.has(i));
+view.pick({intersectObject:()=>[{instanceId:soil}]});
+assert.equal(app.V.E.map.under[soil],'rock');
+$('bUndo').onclick();
+assert.equal(app.V.E.map.under[soil],'soil');
+document.querySelector('[data-v="surface"]').onclick();
+document.querySelector('[data-tool="add-house"]').onclick();
+assert.match($('buildingHint').textContent,/empty ground to preview the house/);
+const rayAt=(x,y)=>({intersectObject:()=>[{point:new T.Vector3(x-15.5,0,y-18.5)}]});
+const buildingCount=app.V.E.map.blocks.length;
+const occupied=app.V.E.map.blocks[0];
+view.hover(rayAt(occupied.x,occupied.y));
+assert.equal($('buildingHint').dataset.invalid,'true');
+view.pick(rayAt(occupied.x,occupied.y));
+assert.equal(app.V.E.map.blocks.length,buildingCount);
+let vacant;
+for(let y=0;y<38&&!vacant;y++)for(let x=0;x<32&&!vacant;x++){
+  view.hover(rayAt(x,y));
+  if($('buildingHint').dataset.invalid==='false')vacant=rayAt(x,y);
+}
+assert(vacant,'The draft needs a valid building site');
+view.pick(vacant);
+assert.equal(app.V.E.map.blocks.length,buildingCount+1);
+assert.equal(app.V.E.map.blocks.at(-1).role,'house');
+assert.equal(app.V.E.customBuildings.children.length,1);
+$('bUndo').onclick();
+assert.equal(app.V.E.map.blocks.length,buildingCount);
+document.querySelector('[data-tool="add-restaurant"]').onclick();
+assert.match($('buildingHint').textContent,/empty ground to preview the restaurant/);
+const storefront=document.querySelector('[data-model="shop"]'), terrace=document.querySelector('[data-model="rowhouse"]');
+assert.equal(storefront.getAttribute('aria-pressed'),'true');
+terrace.onclick();
+assert.equal(storefront.getAttribute('aria-pressed'),'false');
+assert.equal(terrace.getAttribute('aria-pressed'),'true');
+view.pick(vacant);
+assert.equal(app.V.E.map.blocks.at(-1).kind,'rowhouse');
+const restaurant=app.V.E.sim.restaurants.find(place=>place.name===app.V.E.map.blocks.at(-1).name);
+assert(restaurant);
+assert(restaurant.cells.every(cell=>app.V.E.sim.nests.has(cell)));
+$('bRun').onclick();
+assert(app.running);
+assert.equal(app.V.S.sim.time,0);
+assert.equal(app.V.S.customBuildings.children.length,1);
+assert.deepEqual([app.V.S.sim.robots.length,app.V.S.sim.people.length,app.V.S.sim.rats.length],[2,0,6]);
+const overviewRenderer={render(){}};
+view.render(overviewRenderer,scene,previewCamera);
+assert(app.V.S.sim.robots.every(robot=>!app.V.S.models.get(robot.id).bubble.visible));
+const followed=app.V.S.sim.robots[1];
+followed.order=app.V.S.sim.orders[0];
+app.selected=followed.id;
+view.followRobot();
+view.render(overviewRenderer,scene,previewCamera);
+const bubble=app.V.S.models.get(followed.id).bubble;
+assert(bubble.visible);
+assert.equal(bubble.userData.text,'D02 → '+followed.order.restaurant.name);
+assert.equal(bubble.userData.texture.magFilter,T.NearestFilter);
+assert.equal(app.V.S.models.get(app.V.S.sim.robots[0].id).bubble.visible,false);
+view.stopFollowing();
+view.render(overviewRenderer,scene,previewCamera);
+assert.equal(bubble.visible,false);
+console.log('PASS: gesture isolation, surface and underground rendering, performance, events, heatmaps, comparisons, draft participant counts, terrain and building edits, undo, and followed-robot pixel speech.');

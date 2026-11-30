@@ -13,14 +13,50 @@ ok('original town: 28 buildings, 5 restaurants, canal with two stair bridges, fl
   assert.ok(roadsConnected(m)); for (const b of s.buildings) assert.ok(b.door != null, b.name + ' has a door');
 });
 
-ok('seeded variations are deterministic, keep the town and add hills away from the canal', () => {
+ok('seeded variations have connected rivers, accessible bridges and level banks', () => {
   const a = generateMap(12), b = generateMap(12), c = generateMap(13);
   assert.deepStrictEqual(a, b); assert.notDeepStrictEqual(a.elev, c.elev);
+  assert.notDeepStrictEqual(a.under.map(kind => kind === 'water'), c.under.map(kind => kind === 'water'));
   for (const sd of [1, 2, 3, 12, 27, 99]) {
     const m = generateMap(sd); assert.ok(roadsConnected(m)); assert.strictEqual(m.blocks.length, 28);
     assert.strictEqual(m.blocks.filter(b => b.role === 'restaurant').length, 5);
     assert.ok(Math.max(...m.elev.filter((e, i) => m.surface[i] === 'road')) > 2, 'has hills');
-    for (let y = 18; y <= 22; y++) for (let x = 0; x < m.w; x++) { const i = y * m.w + x; if (m.surface[i] === 'road') assert.strictEqual(m.elev[i], 0, 'canal banks level'); }
+    const wet = new Set(m.under.flatMap((kind, i) => kind === 'water' ? [i] : []));
+    const inlet = [...wet].find(i => i % m.w === 0);
+    const reached = new Set([inlet]);
+    const queue = [inlet];
+    const sim = new LabSim(m);
+    for (const i of queue) {
+      const x = i % m.w, y = Math.floor(i / m.w);
+      assert.ok(['water', 'bridge'].includes(m.surface[i]), 'water does not pass under buildings, lawns or roads');
+      for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || xx >= m.w || yy < 0 || yy >= m.h) continue;
+        const j = yy * m.w + xx;
+        if (wet.has(j) && !reached.has(j)) { reached.add(j); queue.push(j); }
+        if (['road', 'grass'].includes(m.surface[j])) assert.equal(m.elev[j], 0, 'banks follow the seeded river');
+      }
+      if (m.surface[i] === 'bridge') {
+        for (let step = -2; step < 2; step++) {
+          assert.ok(Number.isFinite(sim.surfaceCost('robot', i + step * m.w, i + (step + 1) * m.w, 1)), 'both approaches lead across the bridge');
+        }
+      }
+      assert.equal(sim.underCost(i), Infinity);
+    }
+    assert.equal(reached.size, wet.size, 'river cells connect orthogonally');
+    assert.ok([...reached].some(i => i % m.w === m.w - 1), 'river reaches the east edge');
+    assert.ok(Math.max(...m.river) - Math.min(...m.river) >= 5.5, 'river bends span several cells');
+    for (let x = 0; x < m.w; x++) {
+      assert.ok(L.riverClearance(m, x, m.river[x]) >= L.RIVER_CLEARANCE, 'river keeps the building setback');
+      if (!x) continue;
+      for (const t of [.2, .4, .6, .8]) {
+        const y = m.river[x - 1] + (m.river[x] - m.river[x - 1]) * t;
+        assert.ok(L.riverClearance(m, x - 1 + t, y) >= L.RIVER_CLEARANCE, 'setback continues through bends');
+      }
+    }
+    assert.deepEqual(cloneMap(JSON.parse(JSON.stringify(m))).river, m.river, 'export keeps the course');
+    const bank = d => m.river.map((y, x) => m.surface[(Math.round(y) + d) * m.w + x]);
+    assert.notDeepEqual(bank(-2), bank(2), 'the parks and streets on the banks are asymmetric');
     for (const blk of m.blocks) { const z = m.elev[blk.y * m.w + blk.x]; for (let y = blk.y; y < blk.y + blk.d; y++) for (let x = blk.x; x < blk.x + blk.w; x++) assert.strictEqual(m.elev[y * m.w + x], z, 'building pad level'); }
   }
 });

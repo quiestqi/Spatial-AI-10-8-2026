@@ -72,9 +72,17 @@ function blankMap(w = RULES.W, h = RULES.H) {
   return { version: 2, w, h, name: 'Blank', seed: null, lineage: ['blank'], blocks: null,
     surface: Array(w * h).fill('grass'), elev: Array(w * h).fill(0), under: Array(w * h).fill('soil') };
 }
+const MAX_ACTOR_COUNT = 64;
+function validActorCounts(counts) {
+  return !!counts && ['robot', 'person', 'rat'].every(type =>
+    Number.isInteger(counts[type]) && counts[type] >= 0 && counts[type] <= MAX_ACTOR_COUNT);
+}
 function cloneMap(m) {
   return { version: 2, w: m.w, h: m.h, name: m.name, seed: m.seed, lineage: [...(m.lineage || [])],
     blocks: m.blocks ? m.blocks.map(b => ({ ...b })) : null,
+    ...(validActorCounts(m.actorCounts) ? { actorCounts: {...m.actorCounts} } : {}),
+    ...(Array.isArray(m.river) && m.river.length === m.w && m.river.every(y => Number.isFinite(y) && y >= 0 && y < m.h)
+      ? { river: m.river.slice() } : {}),
     surface: m.surface.slice(), elev: m.elev.slice(), under: m.under.slice() };
 }
 function paintBlocks(m) { // keep building cells in sync with each block's role
@@ -93,8 +101,23 @@ function protectNests(m) {
   m.surface.forEach((s, i) => { if (!rest(i)) return; const x = i % m.w, y = (i / m.w) | 0;
     for (const [dx, dy] of [[0, 0], ...DIRS]) { const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < m.w && ny < m.h && m.under[ny * m.w + nx] === 'rock') m.under[ny * m.w + nx] = 'soil'; } });
 }
+function buildingDoor(map, cells) {
+  const set = new Set(cells), xs = cells.map(i => i % map.w), ys = cells.map(i => (i / map.w) | 0);
+  const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+  const mx = Math.floor((left + right + 1) / 2), my = Math.floor((top + bottom + 1) / 2);
+  const at = (x, y) => x >= 0 && x < map.w && y >= 0 && y < map.h ? y * map.w + x : null;
+  for (const [x, y] of [[mx, bottom + 1], [mx - 1, bottom + 1], [mx, top - 1], [mx - 1, top - 1], [right + 1, my], [left - 1, my]]) {
+    const i = at(x, y);
+    if (i != null && !set.has(i) && map.surface[i] === 'road') return i;
+  }
+  for (const i of cells) for (const [dx, dy] of DIRS) {
+    const j = at(i % map.w + dx, ((i / map.w) | 0) + dy);
+    if (j != null && !set.has(j) && (map.surface[j] === 'road' || map.surface[j] === 'grass')) return j;
+  }
+  return null;
+}
 /* The original town: paved streets, 28 buildings, the canal with two stair-and-arch bridges. Flat. */
-function townMap() {
+function townGround() {
   const m = blankMap(TOWN.W, TOWN.H); m.name = 'Bluehaven'; m.seed = 0; m.lineage = ['Bluehaven original'];
   m.surface.fill('road');
   m.blocks = TOWN_BLOCKS.map(b => ({ ...b, role: TOWN.restaurants.includes(b.name) ? 'restaurant' : 'house' }));
@@ -106,13 +129,125 @@ function townMap() {
     let near = false; for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1; dx++) if (isBuilding(x + dx, y + dy)) { near = true; break; }
     if (!near) m.surface[y * m.w + x] = 'grass';
   }
-  const r = TOWN.canalRow;
-  for (let x = 0; x < m.w; x++) {
-    const bridge = TOWN.bridges.includes(x);
-    m.surface[r * m.w + x] = bridge ? 'bridge' : 'water'; m.under[r * m.w + x] = 'water';
-    if (bridge) { m.elev[r * m.w + x] = TOWN.bridgeDeck; for (const y of [r - 1, r + 1]) { m.surface[y * m.w + x] = 'stairs'; m.elev[y * m.w + x] = TOWN.stairsTop; } }
-  }
   return m;
+}
+function stampRiver(m, centers) {
+  const rows = centers.map(Math.round);
+  const setWater = (x, y) => { const i = y * m.w + x; m.surface[i] = 'water'; m.under[i] = 'water'; };
+  for (let x = 0; x < m.w; x++) {
+    const from = x ? rows[x - 1] : rows[x], to = rows[x];
+    for (let y = Math.min(from, to); y <= Math.max(from, to); y++) setWater(x, y);
+  }
+  for (const x of TOWN.bridges) {
+    const y = rows[x], i = y * m.w + x;
+    m.surface[i] = 'bridge'; m.elev[i] = TOWN.bridgeDeck;
+    for (const offset of [-1, 1]) {
+      m.surface[i + offset * m.w] = 'stairs';
+      m.elev[i + offset * m.w] = TOWN.stairsTop;
+    }
+  }
+}
+function townMap() {
+  const m = townGround();
+  stampRiver(m, Array(m.w).fill(TOWN.canalRow));
+  return m;
+}
+
+// The centerline has room for a half-cell of water and a little under half a cell of clear bank.
+const RIVER_CLEARANCE = .94;
+function riverClearance(m, x, y) {
+  let best = Infinity;
+  for (const b of m.blocks || []) {
+    const dx = Math.max(b.x - .5 - x, x - (b.x + b.w - .5), 0);
+    const dy = Math.max(b.y - .5 - y, y - (b.y + b.d - .5), 0);
+    best = Math.min(best, dx * dx + dy * dy);
+  }
+  return Math.sqrt(best);
+}
+
+/* The course runs west to east with straight reaches for the two existing crossings. */
+function riverRows(m, rng, heights) {
+  const { w, h, surface } = m;
+  const phase = rng() * 2 * Math.PI, offset = rng() * 2 * Math.PI, swing = 6.4 + rng() * 4.2;
+  const minY = 28, maxY = 54, steps = h * 2;
+  const blocked = (x, y) => BUILDING[surface[y * w + x]];
+  const bridgeReach = x => (x >= 6 && x <= 10) || (x >= 14 && x <= 18);
+  const canCut = (x, y) => !blocked(x, y) && !(x >= 18 && x <= 19 && y >= 17 && y <= 18);
+  const paths = Array.from({ length: w }, () => new Int16Array(steps).fill(-1));
+  let last = Array(steps).fill(Infinity);
+  for (let x = 0; x < w; x++) {
+    const cost = Array(steps).fill(Infinity);
+    const target = TOWN.canalRow + swing * Math.sin(x * .235 + phase) + 2.15 * Math.sin(x * .51 + offset);
+    const straight = (x > 6 && x <= 10) || (x > 14 && x <= 18);
+    for (let r = minY; r <= maxY; r++) {
+      const y = r / 2, cell = Math.round(y);
+      if ((bridgeReach(x) && r % 2) || !canCut(x, cell) || riverClearance(m, x, y) < RIVER_CLEARANCE) continue;
+      if (TOWN.bridges.includes(x) && [-2, -1, 1, 2].some(d => !canCut(x, cell + d))) continue;
+      const next = (y - target) ** 2 * .31 + heights[cell * w + x] * .24 + rng() * .85;
+      if (!x) { cost[r] = next; continue; }
+      for (const dy of straight ? [0] : [0, -1, 1, -2, 2, -3, 3, -4, 4]) {
+        const prev = r + dy;
+        if (!Number.isFinite(last[prev])) continue;
+        const score = last[prev] + next + .32 * dy * dy;
+        if (score >= cost[r]) continue;
+        const priorCell = Math.round(prev / 2);
+        let allowed = true;
+        for (let testY = Math.min(cell, priorCell); testY <= Math.max(cell, priorCell); testY++) {
+          if (!canCut(x, testY)) { allowed = false; break; }
+        }
+        if (!allowed) continue;
+        for (const t of [.2, .4, .6, .8]) {
+          if (riverClearance(m, x - 1 + t, (prev - dy * t) / 2) < RIVER_CLEARANCE) { allowed = false; break; }
+        }
+        if (allowed) { cost[r] = score; paths[x][r] = prev; }
+      }
+    }
+    last = cost;
+  }
+  let r = last.indexOf(Math.min(...last));
+  if (!Number.isFinite(last[r])) return null;
+  const rows = Array(w);
+  for (let x = w - 1; x >= 0; x--) { rows[x] = r / 2; r = paths[x][r]; }
+  return rows;
+}
+function shapeRiverfront(m, centers, rng) {
+  for (const side of [-1, 1]) {
+    // Each bank has its own sequence of longer parks and shorter paved blocks.
+    let boundary = 0, depth = side < 0 ? 1 : 3;
+    for (let x = 0; x < m.w; x++) {
+      if (x >= boundary) {
+        depth = depth > 1 ? 1 : 2 + Math.floor(rng() * 3);
+        boundary = x + 4 + Math.floor(rng() * 7);
+      }
+      const center = Math.round(centers[x]);
+      const approach = TOWN.bridges.some(bx => Math.abs(bx - x) <= 1);
+      for (let offset = 1; offset <= 4; offset++) {
+        const i = (center + offset * side) * m.w + x;
+        if (m.surface[i] !== 'grass' && m.surface[i] !== 'road') continue;
+        if (offset <= 2 && approach) { m.surface[i] = 'road'; continue; }
+        if (offset <= depth && x !== boundary - 1) m.surface[i] = 'grass';
+        else if (offset <= 2) m.surface[i] = 'road';
+      }
+    }
+  }
+}
+function seededRiver(base, seed, heights) {
+  const rng = mulberry32(seed ^ 0xa0c2b941);
+  let best = null, range = 0;
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const rows = riverRows(base, rng, heights);
+    if (!rows) continue;
+    const spread = Math.max(...rows) - Math.min(...rows);
+    if (spread <= range) continue;
+    const candidate = cloneMap(base);
+    stampRiver(candidate, rows);
+    if (!walkConnected(candidate)) continue;
+    range = spread; best = candidate; best.river = rows;
+    if (range >= 5.5) break;
+  }
+  if (best) { shapeRiverfront(best, best.river, rng); return best; }
+  stampRiver(base, Array(base.w).fill(TOWN.canalRow));
+  return base;
 }
 function valueNoise(rng, w, h, scale) {
   const gx = Math.ceil(w / scale) + 2, gy = Math.ceil(h / scale) + 2, g = [];
@@ -125,25 +260,38 @@ function valueNoise(rng, w, h, scale) {
   }
   return out;
 }
-/* Hills rise away from the canal; the canal banks and bridge landings stay level at 0 m. */
+/* Hills are generated first, then graded down toward the actual channel and bridge landings. */
 function hillField(rng, w, h, relief) {
   const n1 = valueNoise(rng, w, h, 8), n2 = valueNoise(rng, w, h, 4);
   const hx = rng() * w, hy = rng() < 0.5 ? rng() * 12 + 2 : rng() * 12 + 24, hr = 5 + rng() * 4;
   const raw = n1.map((v, i) => { const x = i % w, y = (i / w) | 0; return 0.55 * v + 0.25 * n2[i] + 0.7 * Math.exp(-((x - hx) ** 2 + (y - hy) ** 2) / (2 * hr * hr)); });
   const lo = Math.min(...raw), hi = Math.max(...raw);
-  return raw.map((v, i) => { const y = (i / w) | 0, t = Math.max(0, Math.min(1, (Math.abs(y - TOWN.canalRow) - 2) / 6)), mask = t * t * (3 - 2 * t);
-    return Math.round(((v - lo) / (hi - lo || 1)) * relief * mask * 10) / 10; });
+  return raw.map(v => (v - lo) / (hi - lo || 1) * relief);
+}
+function gradeRiverBanks(m, field) {
+  const wet = [];
+  m.surface.forEach((s, i) => { if (s === 'water' || s === 'bridge') wet.push([i % m.w, Math.floor(i / m.w)]); });
+  return field.map((value, i) => {
+    const x = i % m.w, y = Math.floor(i / m.w);
+    const distance = wet.reduce((best, [wx, wy]) => Math.min(best, Math.hypot(x - wx, y - wy)), Infinity);
+    const t = Math.max(0, Math.min(1, (distance - 2) / 6));
+    return Math.round(value * t * t * (3 - 2 * t) * 10) / 10;
+  });
 }
 function applyTerrain(m, field) {
   m.surface.forEach((s, i) => { if (!STRUCT[s] && s !== 'water') m.elev[i] = field[i]; });
   flattenBlocks(m);
+}
+function bridgeStepAllowed(m, a, b) {
+  const sa = m.surface[a], sb = m.surface[b];
+  return !(STRUCT[sa] || STRUCT[sb]) || sa === sb || a % m.w === b % m.w;
 }
 function walkConnected(m) { // every paved / lawn / bridge cell reachable from every other
   const ok = i => WALKABLE[m.surface[i]], cells = []; m.surface.forEach((s, i) => { if (ok(i)) cells.push(i); });
   if (!cells.length) return false;
   const seen = new Set([cells[0]]), q = [cells[0]];
   while (q.length) { const i = q.pop(), x = i % m.w, y = (i / m.w) | 0;
-    for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= m.w || ny >= m.h) continue; const j = ny * m.w + nx; if (ok(j) && !seen.has(j)) { seen.add(j); q.push(j); } } }
+    for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= m.w || ny >= m.h) continue; const j = ny * m.w + nx; if (ok(j) && bridgeStepAllowed(m, i, j) && !seen.has(j)) { seen.add(j); q.push(j); } } }
   return seen.size === cells.length;
 }
 const roadsConnected = walkConnected;
@@ -158,12 +306,14 @@ function pickRestaurants(m, rng, n) {
   for (const b of blocks) b.role = chosen.includes(b) ? 'restaurant' : 'house';
   paintBlocks(m);
 }
-/* Seed 0 = the original flat town. Any other seed = the same town with seeded hills, underground rock and restaurant choice. */
+/* Seed 0 keeps the original town. Other seeds choose a channel, terrain, rock and restaurants. */
 function generateMap(seed, opts = {}) {
-  seed = seed >>> 0; const m = townMap();
-  if (!seed) return m;
-  const rng = mulberry32(seed * 2654435761 + 1), relief = opts.relief ?? 8;
-  applyTerrain(m, hillField(rng, m.w, m.h, relief));
+  seed = seed >>> 0;
+  if (!seed) return townMap();
+  const ground = townGround(), rng = mulberry32(seed * 2654435761 + 1), relief = opts.relief ?? 8;
+  const hills = hillField(rng, ground.w, ground.h, relief);
+  const m = seededRiver(ground, seed, hills);
+  applyTerrain(m, gradeRiverBanks(m, hills));
   pickRestaurants(m, rng, opts.restaurants ?? 5);
   const rock = valueNoise(rng, m.w, m.h, 4);
   m.under = m.under.map((u, i) => u === 'water' ? 'water' : rock[i] > 0.66 ? 'rock' : 'soil');
@@ -173,7 +323,7 @@ function generateMap(seed, opts = {}) {
 }
 
 const MUTATIONS = {
-  relief(m, rng) { const max = Math.max(2, ...m.surface.map((s, i) => STRUCT[s] ? 0 : m.elev[i])), f = hillField(rng, m.w, m.h, max);
+  relief(m, rng) { const max = Math.max(2, ...m.surface.map((s, i) => STRUCT[s] ? 0 : m.elev[i])), f = gradeRiverBanks(m, hillField(rng, m.w, m.h, max));
     applyTerrain(m, m.elev.map((v, i) => Math.round((v * 0.5 + f[i] * 0.5) * 10) / 10)); return 'terrain reshaped'; },
   flatten(m) { applyTerrain(m, m.elev.map(v => Math.round(v * 0.7 * 10) / 10)); return 'terrain flattened 30%'; },
   moveRestaurant(m, rng) {
@@ -226,14 +376,7 @@ class LabSim {
 
   deriveBuildings() {
     this.buildings = [];
-    const doorFor = cells => { // prefer the middle of the south face, then north, east, west
-      const set = new Set(cells), xs = cells.map(i => i % this.w), ys = cells.map(i => (i / this.w) | 0);
-      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), mx = Math.floor((x0 + x1 + 1) / 2), my = Math.floor((y0 + y1 + 1) / 2);
-      const tries = [[mx, y1 + 1], [mx - 1, y1 + 1], [mx, y0 - 1], [mx - 1, y0 - 1], [x1 + 1, my], [x0 - 1, my]];
-      for (const [x, y] of tries) if (this.inside(x, y) && this.map.surface[this.idx(x, y)] === 'road') return this.idx(x, y);
-      for (const i of cells) for (const j of this.neighbors(i)) if (!set.has(j) && this.diggableSurface(j)) return j;
-      return null;
-    };
+    const doorFor = cells => buildingDoor(this.map, cells);
     if (this.map.blocks) {
       for (const b of this.map.blocks) {
         const cells = []; for (let y = b.y; y < b.y + b.d; y++) for (let x = b.x; x < b.x + b.w; x++) cells.push(this.idx(x, y));
@@ -295,17 +438,27 @@ class LabSim {
   }
   spawn() {
     this.agents = [];
+    const counts = this.map.actorCounts;
     // Distribution rule 1: robots start at restaurant doors, round-robin.
-    for (let k = 0; k < RULES.robot.count && this.restaurants.length; k++) this.agents.push(this.agent('robot', k, this.restaurants[k % this.restaurants.length].door, 'surface'));
+    for (let k = 0; k < (counts?.robot ?? RULES.robot.count) && this.restaurants.length; k++) this.agents.push(this.agent('robot', k, this.restaurants[k % this.restaurants.length].door, 'surface'));
     // Distribution rule 2: people start at the doors of uniformly chosen houses (without replacement).
     const pool = this.houses.slice();
-    for (let k = 0; k < RULES.person.count && pool.length; k++) { const h = pool.splice(Math.floor(this.rng() * pool.length), 1)[0]; this.agents.push(this.agent('person', k, h.door, 'surface')); }
+    for (let k = 0; k < (counts?.person ?? RULES.person.count) && this.houses.length; k++) {
+      if (!pool.length) {
+        if (!counts) break;
+        pool.push(...this.houses);
+      }
+      const h = pool.splice(Math.floor(this.rng() * pool.length), 1)[0];
+      this.agents.push(this.agent('person', k, h.door, 'surface'));
+    }
     // Distribution rule 3: rats aggregate in the nest under each restaurant, perRestaurant each, with staggered hunger.
     let k = 0;
-    for (const r of this.restaurants) {
-      const nest = r.cells.filter(j => this.nests.has(j));
-      for (let m = 0; m < RULES.rat.perRestaurant && nest.length; m++) {
-        const a = this.agent('rat', k++, nest[m % nest.length], 'under'); a.home = r.id;
+    const nests = this.restaurants.map(r => ({ restaurant: r, cells: r.cells.filter(j => this.nests.has(j)) }))
+      .filter(nest => nest.cells.length);
+    for (const [index, nest] of nests.entries()) {
+      const count = counts ? Math.floor(counts.rat / nests.length) + Number(index < counts.rat % nests.length) : RULES.rat.perRestaurant;
+      for (let m = 0; m < count; m++) {
+        const a = this.agent('rat', k++, nest.cells[m % nest.cells.length], 'under'); a.home = nest.restaurant.id;
         a.busy = 5 + this.rng() * RULES.rat.restMax; a.busyKind = 'rest'; this.agents.push(a);
       }
     }
@@ -350,7 +503,7 @@ class LabSim {
     if (!this.walkable(b)) return Infinity;
     const sa = this.map.surface[a], sb = this.map.surface[b], structure = STRUCT[sa] || STRUCT[sb];
     // Bridges and their stairs are entered and left only along the bridge axis (north-south).
-    if (structure && sa !== sb && (a % this.w) !== (b % this.w)) return Infinity;
+    if (!bridgeStepAllowed(this.map, a, b)) return Infinity;
     const s = this.slope(a, b), R = RULES[type === 'rat' ? 'rat' : type];
     if (type !== 'rat' && !structure && Math.abs(s) > R.maxSlope) return Infinity;
     let t = RULES.cellSize / speed * (1 + 3 * Math.max(0, s) + 0.6 * Math.max(0, -s));
@@ -748,6 +901,6 @@ function* evolve({ seed = 1, epochs = 10, orderSeeds = [7, 8], relief = 6, start
   }
 }
 
-const api = { RULES, INFLUENCES, TOWN, LabSim, townMap, generateMap, mutateMap, cloneMap, blankMap, roadsConnected, walkConnected, paintBlocks, flattenBlocks, protectNests, evaluate, evolve, fitness, mulberry32, MUTATIONS, pct };
+const api = { RULES, INFLUENCES, TOWN, LabSim, townMap, generateMap, mutateMap, cloneMap, blankMap, roadsConnected, walkConnected, riverClearance, RIVER_CLEARANCE, MAX_ACTOR_COUNT, validActorCounts, buildingDoor, paintBlocks, flattenBlocks, protectNests, evaluate, evolve, fitness, mulberry32, MUTATIONS, pct };
 if (typeof module !== 'undefined') module.exports = api; else root.BluehavenLab = api;
 })(typeof window !== 'undefined' ? window : globalThis);
