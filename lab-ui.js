@@ -52,29 +52,37 @@
     updatePreview(id,preview){let changed=false;for(const record of [...this.best,this.previous].filter(Boolean))if(record.id===id&&record.preview!==preview){record.preview=preview;changed=true}if(changed)this.save()}
   }
 
-  function paintPlaceLabel(canvas, text, font) {
+  // Place labels: white frosted plate, hairline blue edge, blue lettering and a small diamond (orange for kitchens).
+  function paintPlaceLabel(canvas, text, font, accent = '#3f73c9') {
+    canvas._label = [text, font, accent];
     const ctx = canvas.getContext('2d');
     const { width, height } = canvas;
     ctx.clearRect(0, 0, width, height);
-    ctx.font = font;
-    const padding = height * .15;
-    const textWidth = Math.min(ctx.measureText(text).width, width - 2 * padding - 12);
-    const plateWidth = textWidth + 2 * padding, plateHeight = height * .59;
+    const size = Math.round((parseFloat(String(font).match(/(\d+(?:\.\d+)?)px/)?.[1]) || 40) * .92);
+    ctx.font = `600 ${size}px 'Space Grotesk', system-ui, sans-serif`;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = (size * .08).toFixed(1) + 'px';
+    const plateHeight = height * .6, padding = plateHeight * .42, mark = plateHeight * .2;
+    const textWidth = Math.min(ctx.measureText(text).width, width - 2 * padding - mark * 2 - 16);
+    const plateWidth = textWidth + 2 * padding + mark * 1.6, x0 = (width - plateWidth) / 2, y0 = (height - plateHeight) / 2;
     ctx.beginPath();
-    ctx.roundRect((width - plateWidth) / 2, (height - plateHeight) / 2, plateWidth, plateHeight, height * .115);
-    ctx.shadowColor = 'rgba(0, 0, 0, .19)';
-    ctx.shadowBlur = height * .055;
-    ctx.shadowOffsetY = height * .023;
-    ctx.fillStyle = 'rgba(0, 0, 0, .74)';
+    ctx.roundRect(x0, y0, plateWidth, plateHeight, plateHeight / 2);
+    ctx.shadowColor = 'rgba(28, 62, 128, .22)';
+    ctx.shadowBlur = height * .07;
+    ctx.shadowOffsetY = height * .025;
+    const glass = ctx.createLinearGradient(0, y0, 0, y0 + plateHeight);
+    glass.addColorStop(0, 'rgba(255, 255, 255, .98)'); glass.addColorStop(1, 'rgba(236, 243, 253, .96)');
+    ctx.fillStyle = glass;
     ctx.fill();
     ctx.shadowColor = 'transparent';
-    ctx.strokeStyle = 'rgba(255, 255, 255, .25)';
+    ctx.strokeStyle = 'rgba(63, 105, 180, .38)';
     ctx.lineWidth = 2;
     ctx.stroke();
-    ctx.fillStyle = '#ffffff';
+    const mx = x0 + padding * .8, my = height / 2;
+    ctx.save(); ctx.translate(mx, my); ctx.rotate(Math.PI / 4); ctx.fillStyle = accent; ctx.fillRect(-mark / 2, -mark / 2, mark, mark); ctx.restore();
+    ctx.fillStyle = '#1d3f7a';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, width / 2, height / 2 + height * .017, textWidth);
+    ctx.fillText(text, width / 2 + mark * .8, height / 2 + height * .02, textWidth);
   }
 
   const badgeGlyphs = {

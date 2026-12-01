@@ -329,15 +329,17 @@ const ring=new T.Mesh(new T.RingGeometry(.39,.46,32),new T.MeshBasicMaterial({co
 let renderWidth=0,renderHeight=0;
 function updateCamera(view){
  const width=Math.max(1,host.clientWidth),height=Math.max(1,host.clientHeight);
- const aspect=width/height,fit=Math.max((W+H)*.26+3,((W+H)*.36+1)/aspect);
+ // Insets: screen areas covered by panels. The town is framed in the free area; the frustum still covers the whole canvas.
+ const inset=window.labCameraInsets?.()||{left:0,right:0,top:0,bottom:0},freeW=Math.max(1,width-inset.left-inset.right),freeH=Math.max(1,height-inset.top-inset.bottom);
+ const aspect=freeW/freeH,fit=Math.max((W+H)*.26+3,((W+H)*.36+1)/aspect);
  const cameraZoom=view?.zoom??zoom;
  const showLabels=!view?.closeup;
  const center=view?.target??target;
- const size=fit/cameraZoom;
- camera.left=-size*aspect;
- camera.right=size*aspect;
- camera.top=size;
- camera.bottom=-size;
+ const size=fit/cameraZoom,unit=2*size/freeH,offX=(inset.left-inset.right)/2,offY=(inset.top-inset.bottom)/2;
+ camera.left=-unit*(width/2+offX);
+ camera.right=unit*(width/2-offX);
+ camera.top=unit*(height/2+offY);
+ camera.bottom=-unit*(height/2-offY);
  camera.position.set(center.x+Math.sin(angle)*62,62+center.y,center.z+Math.cos(angle)*62);
  camera.lookAt(center);
  camera.updateMatrixWorld();

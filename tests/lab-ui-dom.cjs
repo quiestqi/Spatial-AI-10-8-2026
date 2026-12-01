@@ -8,7 +8,7 @@ Object.defineProperty(window.HTMLSelectElement.prototype,'value',{get(){return t
 Object.defineProperty(window.HTMLSelectElement.prototype,'options',{get(){return this.querySelectorAll('option')},configurable:true});
 window.HTMLCanvasElement.prototype.getContext=function(){if(!this._ctx){const canvas=this;this._ctx=new Proxy({canvas,fillRect(){canvas._draws=(canvas._draws||0)+1},createLinearGradient(){return {addColorStop(){}}},measureText(text){return {width:text.length*24}}},{get(o,k){return k in o?o[k]:()=>{}}})}return this._ctx};
 window.BluehavenLab=L;window.BluehavenLabUI=UI;
-const context={window,document,BluehavenTerrain:require(root+'/terrain.js'),T,console,URL,Blob,setTimeout:()=>1,clearTimeout(){}};vm.createContext(context);vm.runInContext(fs.readFileSync(root+'/lab3d-view.js','utf8'),context);
+const context={window,document,BluehavenTerrain:require(root+'/terrain.js'),T,console,URL,Blob,setTimeout:()=>1,clearTimeout(){}};vm.createContext(context);vm.runInContext(fs.readFileSync(root+'/lab-skin.js','utf8'),context);vm.runInContext(fs.readFileSync(root+'/lab3d-view.js','utf8'),context);
 const scene=new T.Scene(),city=new T.Group();scene.add(city);
 const map=L.townMap(),world=Array.from({length:38},(_,y)=>Array.from({length:32},(_,x)=>['house','restaurant'].includes(map.surface[y*32+x])?'building':'road'));
 const sim={world,pause(){},setDestination(){},navigation(){return null},snapshot(){return {x:16,y:21}}};
@@ -31,10 +31,10 @@ assert.equal($('agentPanel').parentNode,$('labRightRail'));
 assert.equal($('agentPanel').querySelector('h3').textContent,'Memory maps');
 assert.equal(document.querySelector('[data-tab="sim"]').textContent,'Memory map');
 assert.equal($('labToasts').parentNode,$('map'),'Events are anchored inside the central map');
-const metricRows=[...$('labPerformance').querySelectorAll('.lab-metric-row')];
-assert.equal(metricRows.length,3);
-assert.deepEqual(metricRows.map(row=>[...row.querySelectorAll('strong')].map(el=>el.id)),[['mDelivered','mStolen','mTimeout','mSr','mAv'],['mDug','mThefts'],['mShoos','mPlugged']]);
-assert.deepEqual(metricRows.map(row=>row.querySelector('[role="img"]').textContent),['🤖','🐀','🚶']);
+// Performance is drawn as an order orbit plus two rats-vs-pedestrians tug bars; every metric keeps its id.
+assert($('perfOrbit'),'order orbit present');
+assert.deepEqual([...$('labPerformance').querySelectorAll('.tug-row')].map(row=>[...row.querySelectorAll('strong')].map(el=>el.id)),[['mDug','mPlugged'],['mThefts','mShoos']]);
+for(const id of ['mDelivered','mStolen','mTimeout','mSr','mAv'])assert($(id),id);
 const originalSummary=app.V.S.sim.summary.bind(app.V.S.sim);
 app.V.S.sim.summary=()=>({...originalSummary(),delivered:7,stolen:3,timeout:2,successRate:7/12,avgTime:80,holesDug:4,thefts:3,shoos:5,holesPlugged:6});
 view.frame(350,0);

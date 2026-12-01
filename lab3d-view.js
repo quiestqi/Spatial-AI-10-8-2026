@@ -215,7 +215,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     }
   }
   { const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d'), grd = g.createLinearGradient(0, 0, 0, 256);
-    grd.addColorStop(0, '#e6f0f6'); grd.addColorStop(.6, '#f6f8fa'); grd.addColorStop(1, '#f7f2e9'); g.fillStyle = grd; g.fillRect(0, 0, 4, 256);
+    grd.addColorStop(0, '#e9f1fc'); grd.addColorStop(.55, '#f5f9fe'); grd.addColorStop(1, '#fbfdff'); g.fillStyle = grd; g.fillRect(0, 0, 4, 256);
     const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; scene.background = tx; }
 
   /* ================= panel ================= */
@@ -347,6 +347,9 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
 
   `;
   document.head.appendChild(style);
+  const Skin = window.BluehavenSkin; Skin.installStyle();
+  // Labels painted before the web fonts arrived are repainted once they load.
+  document.fonts?.ready?.then(() => scene.traverse(o => { const im = o.isSprite && o.material?.map?.image; if (im?._label) { UI.paintPlaceLabel(im, ...im._label); o.material.map.needsUpdate = true; } }));
   const oldPanel = $('agentPanel'), panel = document.createElement('div'); panel.id = 'agentPanel'; panel.className = 'lab-panel'; oldPanel.replaceWith(panel);
   const buildPanel=document.createElement('aside');buildPanel.id='labBuildPanel';buildPanel.className='lab-panel lab-build';document.body.appendChild(buildPanel);
   buildPanel.setAttribute('aria-label','Build and city generation');
@@ -407,6 +410,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     <div class="lab-metric-row" role="group" aria-label="Robot performance"><span class="lab-agent-icon" role="img" aria-label="Robot">🤖</span><div><small>Delivered</small><strong id="mDelivered">0</strong></div><div><small>Stolen</small><strong id="mStolen">0</strong></div><div><small>Timed out</small><strong id="mTimeout">0</strong></div><div><small>Success</small><strong id="mSr">—</strong></div><div><small>Avg delivery</small><strong id="mAv">—</strong></div></div>
     <div class="lab-metric-row" role="group" aria-label="Rat performance"><span class="lab-agent-icon" role="img" aria-label="Rat">🐀</span><div><small>Holes dug</small><strong id="mDug">0</strong></div><div><small>Meals stolen</small><strong id="mThefts">0</strong></div></div>
     <div class="lab-metric-row" role="group" aria-label="Pedestrian performance"><span class="lab-agent-icon" role="img" aria-label="Pedestrian">🚶</span><div><small>Rats shooed</small><strong id="mShoos">0</strong></div><div><small>Holes filled</small><strong id="mPlugged">0</strong></div></div>`;
+  performancePanel.innerHTML=Skin.PERF_HTML;Skin.enhanceBuild(buildPanel);
   const rightRail=document.createElement('div');rightRail.id='labRightRail';rightRail.className='lab-right-rail';rightRail.setAttribute('aria-label','Performance and memory maps');rightRail.append(performancePanel,panel);document.body.appendChild(rightRail);
   const eventPanel=document.createElement('ol');eventPanel.id='labToasts';eventPanel.className='lab-toasts';eventPanel.setAttribute('aria-label','Recent events');eventPanel.setAttribute('aria-live','polite');eventPanel.setAttribute('aria-relevant','additions');
   const host=$('map');host.style.position='relative';host.appendChild(eventPanel);const mapControls=document.createElement('div');mapControls.className='lab-map-controls';
@@ -763,13 +767,14 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   }
 
   function signText(s, text) {
-    UI.paintPlaceLabel(s.userData.canvas, text, '700 40px system-ui');
+    UI.paintPlaceLabel(s.userData.canvas, text, '700 40px system-ui', text.startsWith('NEST') ? '#a8622a' : '#e8913a');
     s.userData.placeSize = { font: 40, height: s.scale.y };
     s.userData.texture.needsUpdate = true;
   }
   function disposeSprite(s) { s.material.map.dispose(); s.material.dispose(); }
   function disposeTree(o) { o.traverse(c => { if (c.isSprite) disposeSprite(c); else if (c.geometry && !c.userData.shared) c.geometry.dispose(); }); }
 
+  const apronMat = Skin.apronMaterial(T);
   const terrainMat = new T.MeshLambertMaterial({ vertexColors: true }), skirtMat = neutral('#dce4f2'), overlayMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   // Shape the rock faces in the render passes without moving the simulation grid.
   function withRockRelief(vertexShader, shadeNormals = false) {
@@ -956,6 +961,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     }
     for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1; idx.push(a, c, b, b, c, d); }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('color', new T.BufferAttribute(colr, 3)); g.setIndex(idx); g.computeVertexNormals();
+    if (v.apron) { v.surface.remove(v.apron, v.context); v.under.remove(v.contextUnder); v.apron.geometry.dispose(); v.context.userData.dispose(); v.contextUnder.userData.dispose(); }
     if (v.terrain) { v.surface.remove(v.terrain, v.overlay, v.skirt); v.terrain.geometry.dispose(); v.overlay.geometry.dispose(); v.skirt.geometry.dispose(); }
     v.terrain = new T.Mesh(g, terrainMat); v.terrain.receiveShadow = true; v.terrain.castShadow = true; v.surface.add(v.terrain);
     const og = new T.BufferGeometry(); og.setAttribute('position', g.getAttribute('position')); og.setIndex(g.getIndex()); og.setAttribute('color', new T.BufferAttribute(new Float32Array(nx * ny * 4), 4));
@@ -969,7 +975,10 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const ring = []; for (let i = 0; i < nx; i++) ring.push([-.5 + i / SUB, -.5]); for (let j = 1; j < ny; j++) ring.push([W - .5, -.5 + j / SUB]); for (let i = nx - 2; i >= 0; i--) ring.push([-.5 + i / SUB, H - .5]); for (let j = ny - 2; j > 0; j--) ring.push([-.5, -.5 + j / SUB]); ring.push(ring[0]);
     for (let k = 0; k < ring.length - 1; k++) { const p = edge(...ring[k]), q = edge(...ring[k + 1]); sp.push(...p, ...q, q[0], base, q[2], ...p, q[0], base, q[2], p[0], base, p[2]); }
     const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.BufferAttribute(new Float32Array(sp), 3)); sg.computeVertexNormals();
-    v.skirt = new T.Mesh(sg, skirtMat); v.skirt.material.side = T.DoubleSide; v.surface.add(v.skirt);
+    v.skirt = new T.Mesh(sg, skirtMat); v.skirt.material.side = T.DoubleSide; v.surface.add(v.skirt); v.skirt.visible = false;
+    // No block base: the ground eases down past the edge and dissolves into a line drawing of the city beyond.
+    v.apron = Skin.buildApron(T, g, { W, H, SUB, CX, CZ, margin: 7, material: apronMat }); v.context = Skin.buildContext(T, m, { W, H, CX, CZ }); v.surface.add(v.apron, v.context);
+    v.contextUnder = Skin.buildContext(T, m, { W, H, CX, CZ }); v.contextUnder.position.y = -1.2; v.under.add(v.contextUnder); // the city above, traced faintly around the underground slab
   }
   const plantingMaterial = frostedGlass(new T.Color('#ffffff'), .67);
   plantingMaterial.emissiveIntensity = .03;
@@ -1248,12 +1257,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     if(app.tab==='build'){$('labName').textContent=v.map.name;$('labLin').textContent=(v.map.lineage||[]).join(' → ')}
     const maxE=Math.max(1,...v.map.elev.filter((e,i)=>['road','grass'].includes(v.map.surface[i])));
     for(const [id,layer,type] of [['labRobotHeat','robotMap','robot'],['labRatHeat','ratMap','rat'],['labElevationHeat','elev',null]]){
-      const canvas=$(id),ctx=canvas.getContext('2d'),cw=canvas.width/W,ch=canvas.height/H;ctx.clearRect(0,0,canvas.width,canvas.height);
-      for(let i=0;i<N;i++){
-        const ground=v.map.surface[i];ctx.fillStyle=ground==='water'?'#b6ccdf':ground==='house'||ground==='restaurant'?'#bfc9d7':'#e9eef4';ctx.fillRect(i%W*cw,Math.floor(i/W)*ch,cw,ch);
-        const [r,g,b,a]=UI.heatColor(v.sim,v.map,layer,i,maxE);if(a){ctx.fillStyle=`rgba(${Math.round(r*255)},${Math.round(g*255)},${Math.round(b*255)},${a})`;ctx.fillRect(i%W*cw,Math.floor(i/W)*ch,cw,ch)}
-      }
-      if(type)for(const agent of v.sim.agents.filter(a=>a.type===type)){const p=v.sim.pos(agent);ctx.beginPath();ctx.arc((p.x+.5)*cw,(p.y+.5)*ch,2.5,0,Math.PI*2);ctx.fillStyle=type==='robot'?'#224f92':'#745088';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.stroke()}
+      const canvas=$(id);if(id==='labRobotHeat')Skin.updateBuild(v,app.tab==='build');Skin.drawMemory(canvas,v,layer,type,UI,maxE,W,H);
       canvas.dataset.mapKey=v.map._key;canvas.dataset.simTime=v.sim.time;
     }
   }
@@ -1363,7 +1367,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     if (force && v.map.seed != null) $('labSeed').value = v.map.seed;
     $('mDelivered').textContent=m.delivered;$('mStolen').textContent=m.stolen;$('mTimeout').textContent=m.timeout;
     $('mSr').textContent=pct(m.successRate);$('mAv').textContent=secs(m.avgTime);
-    $('mDug').textContent=m.holesDug;$('mThefts').textContent=m.thefts;$('mShoos').textContent=m.shoos;$('mPlugged').textContent=m.holesPlugged;
+    $('mDug').textContent=m.holesDug;$('mThefts').textContent=m.thefts;$('mShoos').textContent=m.shoos;$('mPlugged').textContent=m.holesPlugged;Skin.updatePerformance(v.sim,R.order.patience);
     const act = v.sim.orders.filter(o => ACTIVE[o.status]).sort((a, b) => a.deadline - b.deadline).slice(0, 6);
     $('labOrders').innerHTML = act.map(o => { const left = Math.max(0, o.deadline - v.sim.time), f = left / R.order.patience;
       return '<div class="lab-order' + (f < .25 ? ' low' : '') + '"><span>' + o.id + ' · ' + o.house.name + ' · ' + (o.status === 'waiting' ? 'waiting' + (o.unreachable ? ' ⚠ unreachable' : '') : UI.agentDisplayName(o.robot) + (o.status === 'carrying' ? ' delivering' : ' to pickup')) + '</span><span class="b"><i style="width:' + Math.round(f * 100) + '%"></i></span><span class="t">' + Math.ceil(left) + 's</span></div>'; }).join('') || '<span style="color:#6a7a90">No active orders.</span>';
@@ -1786,12 +1790,12 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       if(!this.current)return;const s=V.S.sim,live=s.summary(),options=this.current.options,best=history.bestFor(options),previous=history.previous;
       const liveFitness=L.fitness(live);$('compareLive').textContent='Live Fitness '+(Number.isFinite(liveFitness)?liveFitness.toFixed(1):'—')+' · Benchmark progress '+Math.min(20,s.benchmarkOrders.length)+'/20 · Simulation continues';
       const key=history.revision+':'+this.current.id;if(key===this.lastRender)return;this.lastRender=key;
-      renderComparisonCard('best',best);renderComparisonCard('previous',previous);
+      renderComparisonCard('best',best,previous);renderComparisonCard('previous',previous,best);
       $('compareNote').textContent=best&&previous&&best.id===previous.id?'Both cards show the same environment: the previous environment is also the best so far.':previous&&UI.comparisonConfig(previous.options)!==UI.comparisonConfig(options)?'The previous environment used different order or learning settings; its score is for reference only.':'Best scores compare the first 20 resolved orders using the same order seed and learning settings.';
     },
   };
-  function renderComparisonCard(slot,record){
-    const el=$('compare-'+slot);el.querySelector('button').disabled=!record;
+  function renderComparisonCard(slot,record,other){
+    const el=$('compare-'+slot);Skin.compareGlyph(el,record,other);el.querySelector('button').disabled=!record;
     const image=el.querySelector('img'),placeholder=el.querySelector('.compare-placeholder'),hasPreview=!!record?.preview?.startsWith('data:image/');
     image.hidden=!hasPreview;placeholder.hidden=hasPreview;if(hasPreview)image.src=record.preview;else image.removeAttribute('src');
     el.querySelector('.compare-name').textContent=record?record.map.name:'No record yet';
@@ -1806,6 +1810,12 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     loadTown(record.map,{archive:false});setTab('sim');setView('surface');
   };
 
+  // The map fills the window behind the glass panels; the camera frames the town inside the free area between them.
+  window.labCameraInsets = () => {
+    if (!app.enabled || innerWidth < 761) return null;
+    const left = buildPanel.getBoundingClientRect().right, right = innerWidth - rightRail.getBoundingClientRect().left;
+    return { left: Math.max(0, left), right: Math.max(0, right), top: 72, bottom: 56 };
+  };
   /* ================= start ================= */
   loadVisual(V.S, L.generateMap(12)); loadVisual(V.E, L.townMap());
   app.enabled=true;app.running=false;labRoot.visible=true;sim.pause();

@@ -172,5 +172,17 @@ function update(T, billboard, camera, heading, now, moving, carrying = false) {
   billboard.material.map = texture(T, kind, variant, direction, step, kind === 'dog' && !!carrying);
 }
 
-root.BluehavenPixels = {attach, update};
+// Panel icons: the same pixel drawings as the actors in the town, as image URLs.
+const icons = new Map();
+function icon(kind, variant = 0, step = 0, carrying = false) {
+  const key = [kind, variant, step, carrying].join(':');
+  if (!icons.has(key)) {
+    const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = sizes[kind].pixels;
+    const ctx = canvas.getContext('2d');
+    if (kind === 'dog') drawCourierDinosaur(ctx, step, carrying); else if (kind === 'rat') drawRat(ctx, step); else drawPerson(ctx, step, variant);
+    icons.set(key, canvas.toDataURL());
+  }
+  return icons.get(key);
+}
+root.BluehavenPixels = {attach, update, icon};
 })(window);
