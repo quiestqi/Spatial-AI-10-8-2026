@@ -73,24 +73,27 @@ function blankMap(w = RULES.W, h = RULES.H) {
     surface: Array(w * h).fill('grass'), elev: Array(w * h).fill(0), under: Array(w * h).fill('soil') };
 }
 const MAX_ACTOR_COUNT = 64;
-function validActorCounts(counts) {
+function validActorCounts(counts, ratLimit = MAX_ACTOR_COUNT) {
   return !!counts && ['robot', 'person', 'rat'].every(type =>
-    Number.isInteger(counts[type]) && counts[type] >= 0 && counts[type] <= MAX_ACTOR_COUNT);
+    Number.isInteger(counts[type]) && counts[type] >= 0 && counts[type] <= (type === 'rat' ? ratLimit : MAX_ACTOR_COUNT));
 }
 function cloneMap(m) {
   return { version: 2, w: m.w, h: m.h, name: m.name, seed: m.seed, lineage: [...(m.lineage || [])],
     ...(Array.isArray(m.chargers)?{chargers:m.chargers.slice()}:{}),
     ...(m.customBridges?{customBridges:m.customBridges.map(b=>({...b,cells:b.cells.slice(),banks:b.banks.slice()}))}:{}),
     ...(Number.isInteger(m.ordersPerBatch)?{ordersPerBatch:Math.max(1,Math.min(80,m.ordersPerBatch))}:{}),
+    ...(Number.isFinite(m.cellSize)&&m.cellSize>0?{cellSize:m.cellSize}:{}),
+    ...(m.nyc?{nyc:JSON.parse(JSON.stringify(m.nyc))}:{}),
+    ...(Array.isArray(m.ratSites)?{ratSites:m.ratSites.map(s=>({...s}))}:{}),
     blocks: m.blocks ? m.blocks.map(b => ({ ...b })) : null,
-    ...(validActorCounts(m.actorCounts) ? { actorCounts: {...m.actorCounts} } : {}),
+    ...(validActorCounts(m.actorCounts, m.nyc && Array.isArray(m.ratSites) ? Number.MAX_SAFE_INTEGER : MAX_ACTOR_COUNT) ? { actorCounts: {...m.actorCounts} } : {}),
     ...(Array.isArray(m.river) && m.river.length === m.w && m.river.every(y => Number.isFinite(y) && y >= 0 && y < m.h)
       ? { river: m.river.slice() } : {}),
     surface: m.surface.slice(), elev: m.elev.slice(), under: m.under.slice() };
 }
 function paintBlocks(m) { // keep building cells in sync with each block's role
   if (!m.blocks) return;
-  for (const b of m.blocks) for (let y = b.y; y < b.y + b.d; y++) for (let x = b.x; x < b.x + b.w; x++) m.surface[y * m.w + x] = b.role;
+  for(const b of m.blocks)if(Array.isArray(b.cells)){for(const i of b.cells)m.surface[i]=b.role;}else for (let y = b.y; y < b.y + b.d; y++) for (let x = b.x; x < b.x + b.w; x++) m.surface[y * m.w + x] = b.role;
 }
 function flattenBlocks(m) { // every building stands on a level pad
   if (!m.blocks) return;
@@ -367,7 +370,7 @@ function mutateMap(map, seed) {
 class LabSim {
   constructor(map, { orderSeed = 7, agentSeed = 11, learning = true, continuous = false } = {}) {
     this.learning = learning;this.continuous=continuous;
-    this.map = cloneMap(map); this.w = map.w; this.h = map.h; this.n = map.w * map.h;
+    this.map = cloneMap(map);this.cellSize=this.map.cellSize||RULES.cellSize; this.w = map.w; this.h = map.h; this.n = map.w * map.h;
     this.orderSeed = orderSeed; this.agentSeed = agentSeed;
     this.reset();
   }
@@ -375,7 +378,7 @@ class LabSim {
   P(i) { return { x: i % this.w, y: (i / this.w) | 0 }; }
   inside(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h; }
   walkable(i) { return !!WALKABLE[this.map.surface[i]]; }
-  slope(a, b) { return (this.map.elev[b] - this.map.elev[a]) / RULES.cellSize; }
+  slope(a, b) { return (this.map.elev[b] - this.map.elev[a]) / this.cellSize; }
   neighbors(i) { const { x, y } = this.P(i), out = []; for (const [dx, dy] of DIRS) if (this.inside(x + dx, y + dy)) out.push(this.idx(x + dx, y + dy)); return out; }
   diggable(i) { const s = this.map.surface[i]; return (s === 'road' || s === 'grass') && this.under[i] !== 'rock' && this.under[i] !== 'water'; }
 
@@ -384,7 +387,7 @@ class LabSim {
     const doorFor = cells => buildingDoor(this.map, cells);
     if (this.map.blocks) {
       for (const b of this.map.blocks) {
-        const cells = []; for (let y = b.y; y < b.y + b.d; y++) for (let x = b.x; x < b.x + b.w; x++) cells.push(this.idx(x, y));
+        const cells=Array.isArray(b.cells)?b.cells.slice():[];if(!Array.isArray(b.cells))for(let y=b.y;y<b.y+b.d;y++)for(let x=b.x;x<b.x+b.w;x++)cells.push(this.idx(x,y));if(!cells.length)continue;
         const door = doorFor(cells);
         this.buildings.push({ id: b.name, name: b.name, type: b.role, cells, i: cells[0], x: b.x + (b.w - 1) / 2, y: b.y + (b.d - 1) / 2, block: b, door, doorP: door == null ? null : this.P(door) });
       }
@@ -394,6 +397,7 @@ class LabSim {
         this.buildings.push({ id: (s === 'restaurant' ? 'R' : 'H') + i, name: (s === 'restaurant' ? 'Restaurant ' : 'House ') + (i % this.w) + ',' + ((i / this.w) | 0), type: s, cells: [i], i, ...this.P(i), door, doorP: door == null ? null : this.P(door) });
       });
     }
+    for(const building of this.buildings.slice())if(building.type==='restaurant'&&building.block?.acceptsOrders)this.buildings.push({...building,id:building.id+'::customer',name:building.name+' · customer',type:'house'});
     this.buildingAt = new Map(); for (const b of this.buildings) for (const c of b.cells) this.buildingAt.set(c, b);
     this.restaurants = this.buildings.filter(b => b.type === 'restaurant' && b.door != null);
     this.houses = this.buildings.filter(b => b.type === 'house' && b.door != null);
@@ -475,6 +479,13 @@ class LabSim {
     let k = 0;
     const nests = this.restaurants.map(r => ({ restaurant: r, cells: r.cells.filter(j => this.nests.has(j)) }))
       .filter(nest => nest.cells.length);
+    if(Array.isArray(this.map.ratSites)){
+      for(const site of this.map.ratSites)for(let n=0;n<site.count;n++){
+        const a=this.agent('rat',k++,site.cell,'surface');a.state='forage';a.forageUntil=this.time+RULES.rat.forageTime;
+        a.home=this.restaurants.slice().sort((x,y)=>manhattan(a,x.doorP)-manhattan(a,y.doorP))[0]?.id||null;this.agents.push(a);
+      }
+      return;
+    }
     for (const [index, nest] of nests.entries()) {
       const count = counts ? Math.floor(counts.rat / nests.length) + Number(index < counts.rat % nests.length) : RULES.rat.perRestaurant;
       for (let m = 0; m < count; m++) {
@@ -513,7 +524,7 @@ class LabSim {
     if (typeof a === 'string') a = this.agents.find(x => x.id === a);
     if (!a || !a.navigation) return null;
     const from = this.pos(a), nav = a.navigation;
-    const length = (p,q) => Math.hypot((p.x-q.x)*RULES.cellSize,(p.y-q.y)*RULES.cellSize,p.z-q.z);
+    const length = (p,q) => Math.hypot((p.x-q.x)*this.cellSize,(p.y-q.y)*this.cellSize,p.z-q.z);
     const points = nav.points && [from, ...nav.points.slice(1)];
     return { from, goal: nav.goal, straight: length(from,nav.goal), route: points && points.slice(1).reduce((sum,p,i)=>sum+length(points[i],p),0), points };
   }
@@ -526,13 +537,13 @@ class LabSim {
     if (!bridgeStepAllowed(this.map, a, b)) return Infinity;
     const s = this.slope(a, b), R = RULES[type === 'rat' ? 'rat' : type];
     if (type !== 'rat' && !structure && Math.abs(s) > R.maxSlope) return Infinity;
-    let t = RULES.cellSize / speed * (1 + 3 * Math.max(0, s) + 0.6 * Math.max(0, -s));
+    let t = this.cellSize / speed * (1 + 3 * Math.max(0, s) + 0.6 * Math.max(0, -s));
     if (type === 'robot' && sb === 'grass') t *= RULES.robot.grassFactor;
     return t;
   }
   underCost(b) {
     const k = this.under[b]; if (k === 'rock' || k === 'water') return Infinity;
-    return RULES.cellSize / (k === 'soil' ? RULES.rat.digSpeed : RULES.rat.tunnelSpeed);
+    return this.cellSize / (k === 'soil' ? RULES.rat.digSpeed : RULES.rat.tunnelSpeed);
   }
   robotRisk(i) { return this.learning ? this.fleet.risk[i] + this.fleet.holeField[i] : 0; }
 
@@ -570,7 +581,7 @@ class LabSim {
     if (p.x !== a.x || p.y !== a.y) a.heading = Math.atan2(p.y - a.y, p.x - a.x);
   }
   arrive(a) {
-    const m = a.move; if (m.fl === 'surface' && m.tl === 'surface') a.distance += RULES.cellSize;
+    const m = a.move; if (m.fl === 'surface' && m.tl === 'surface') a.distance += this.cellSize;
     a.x = m.tx; a.y = m.ty; a.layer = m.tl; a.move = null;
     const i = this.idx(a.x, a.y);
     if (a.navigation && a.navigation.points) {

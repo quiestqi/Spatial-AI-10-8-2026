@@ -274,6 +274,26 @@ body.lab-mode .compare-glyph dl{min-width:0}
 body.lab-mode .compare-glyph svg{max-width:80px}
 `;
 const EDIT_FLOW_CSS = `
+body.lab-mode .environment-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:10px 14px 5px;flex:none}
+body.lab-mode .environment-tabs button{padding:7px 4px!important;min-width:0;white-space:normal;font-size:17px!important;line-height:1.1}
+body.lab-mode .environment-tabs [aria-selected="true"]{background:#b1e5df!important;color:#244c35!important}
+#environmentOwn[hidden],#environmentNYC[hidden],.nyc-stage[hidden]{display:none!important}
+body.environment-nyc #labBuildPanel>.lab-build-actions{display:none!important}
+#environmentNYC p{font-size:17px;line-height:1.3}#environmentNYC h4{margin-top:15px}#environmentNYC output{display:block;text-align:center;border:2px solid #55748a;background:#fff9e9;line-height:30px;font-size:20px}
+.nyc-zip{display:grid;gap:8px;margin-bottom:20px}.nyc-zip>div{display:flex;gap:8px}.nyc-zip input{min-width:0;width:100%;font:inherit;color:inherit;background:#fff9e9;border:3px solid #567789;padding:8px}.nyc-zip button{flex-shrink:0}.nyc-date{display:flex;flex-direction:column;gap:5px;margin:12px 0}#nycDate{max-width:100%;min-width:0;width:100%;font-size:17px}
+.nyc-presets{display:grid;gap:6px}.nyc-presets button{text-align:left!important;white-space:normal}
+.nyc-legend{display:grid;gap:7px;margin:15px 0;font-size:15px;line-height:1.15}.nyc-legend span{display:flex;gap:7px;align-items:center}.nyc-legend i{display:block;flex:0 0 13px;height:13px;border:1px solid #55748a}
+.nyc-selection{padding:10px;background:#e1f0e6;border:2px solid #55748a;white-space:pre-line;margin-bottom:10px}.nyc-rat-count{margin:12px 0}
+#nycLoad,#nycChange,#nycRetry,#nycClear{width:100%;margin-top:7px;white-space:normal}#nycLoad{background:#9ad3aa!important}.nyc-note{font-size:14px!important;color:#61778a}
+.nyc-stage{position:fixed;left:calc(var(--lab-build-width,270px) + 32px);right:16px;top:112px;bottom:20px;z-index:7;border:2px solid #55748a;background:#dce8e8;overflow:hidden;touch-action:none;font-family:"Jersey 25",monospace;color:#344f68}
+body.lab-build-hidden .nyc-stage{left:16px}.nyc-tiles,.nyc-lots{position:absolute;inset:0;width:100%;height:100%}.nyc-tiles{overflow:hidden;pointer-events:none}.nyc-tiles img{position:absolute;width:256px;height:256px;max-width:none;user-select:none}.nyc-lots{overflow:visible}
+.nyc-map-tools{position:absolute;left:12px;top:12px;display:flex;gap:6px}.nyc-map-tools button{border:2px solid #55748a;background:#fff9e9;border-radius:0;color:#344f68;min-width:36px;font:20px "Jersey 25",monospace;padding:6px 10px}
+.nyc-map-message{position:absolute;left:12px;bottom:45px;max-width:calc(100% - 24px);padding:8px 12px;background:#fff9e9ed;border:2px solid #55748a;font-size:18px;pointer-events:none}
+.nyc-attribution{position:absolute;bottom:0;right:0;left:0;padding:6px 10px;font:12px Arial,sans-serif;background:#ffffffeb;line-height:1.3}.nyc-attribution a{color:#315c77}
+body.nyc-picking #map canvas{visibility:hidden}
+body.nyc-picking .lab-right-rail,body.nyc-picking #labOrdersPanel,body.nyc-picking .lab-map-controls,body.nyc-picking .game-top,body.nyc-picking .lab-toasts,body.nyc-picking .lab-dock-arrow:not([data-panel="labBuildPanel"]){display:none!important}
+@media(max-width:760px){.nyc-stage{top:90px;left:8px;right:8px;bottom:calc(38dvh + 20px)}.nyc-map-message{font-size:14px}.nyc-attribution{font-size:10px}.environment-tabs button{font-size:14px!important}}
+
 body.lab-mode .lab-model-cards{grid-template-columns:repeat(2,minmax(0,1fr))!important;align-items:stretch}
 body.lab-mode .lab-model-cards button{font-size:18px!important;padding:7px!important;justify-content:flex-start;min-height:126px}
 body.lab-mode .lab-model-cards span{overflow-wrap:normal!important;word-break:normal!important;hyphens:none;line-height:1.12;text-align:center}

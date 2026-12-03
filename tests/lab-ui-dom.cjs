@@ -7,7 +7,7 @@ const {window}=parseHTML(fs.readFileSync(root+'/index.html','utf8'));const docum
 Object.defineProperty(window.HTMLSelectElement.prototype,'value',{get(){return this._value??this.querySelector('option[selected]')?.value??this.querySelector('option')?.value??''},set(value){this._value=String(value)},configurable:true});
 Object.defineProperty(window.HTMLSelectElement.prototype,'options',{get(){return this.querySelectorAll('option')},configurable:true});
 window.HTMLCanvasElement.prototype.getContext=function(){if(!this._ctx){const canvas=this;this._ctx=new Proxy({canvas,fillRect(){canvas._draws=(canvas._draws||0)+1},createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},createLinearGradient(){return {addColorStop(){}}},measureText(text){return {width:text.length*24}}},{get(o,k){return k in o?o[k]:()=>{}}})}return this._ctx};
-window.DeliveryConceptBuildings=require(root+'/concept-buildings.js');window.DeliveryFlowers=require(root+'/pixel-flowers.js');window.BluehavenBuildings=require(root+'/pixel-buildings.js');window.BluehavenDiorama=require(root+'/diorama.js');window.BluehavenLab=L;window.BluehavenLabUI=UI;
+window.DeliveryNYCData=require(root+'/nyc-data.js');window.DeliveryNYCMap=require(root+'/nyc-map.js');window.DeliveryConceptBuildings=require(root+'/concept-buildings.js');window.DeliveryFlowers=require(root+'/pixel-flowers.js');window.BluehavenBuildings=require(root+'/pixel-buildings.js');window.BluehavenDiorama=require(root+'/diorama.js');window.BluehavenLab=L;window.BluehavenLabUI=UI;
 const context={window,document,BluehavenTerrain:require(root+'/terrain.js'),T,console,URL,Blob,setTimeout:()=>1,clearTimeout(){}};vm.createContext(context);vm.runInContext(fs.readFileSync(root+'/lab-skin.js','utf8'),context);vm.runInContext(fs.readFileSync(root+'/lab3d-view.js','utf8'),context);
 const scene=new T.Scene(),city=new T.Group();scene.add(city);
 const previewStore=new Map();window.localStorage={getItem:k=>previewStore.get(k)||null,setItem:(k,v)=>previewStore.set(k,v)};
@@ -355,3 +355,10 @@ const beforeStations=app.V.E.sim.chargers.length,stationMesh=app.V.E.chargerMode
 view.pick({intersectObjects:()=>[{object:stationMesh}],intersectObject:()=>[]});assert.equal(app.V.E.sim.chargers.length,beforeStations-1);
 view.undoEdit();assert.equal(app.V.E.sim.chargers.length,beforeStations);
 console.log('PASS: full-width Delete tool, roof picking, footprint clearing, charging-station deletion and undo.');
+// Environment tabs preserve the existing builder and pause all simulation work in the NYC picker.
+assert.equal($('labBuildPanel').querySelector('h3').textContent,'Environment');assert($('environmentOwn').contains($('labGen')));assert($('environmentOwn').contains($('deleteBuilding')));
+const oldDraft=app.V.E.map,oldTime=app.V.S.sim.time;
+$('selectNYC').onclick();assert.equal(app.environmentMode,'nyc');assert(app.nycPicking);assert(!$('nycMap').hidden);assert($('environmentOwn').hidden);assert(!$('environmentNYC').hidden);assert($('play').disabled);
+view.frame(800000,10);assert.equal(app.V.S.sim.time,oldTime);assert.equal(app.V.E.map,oldDraft);
+$('buildOwn').onclick();assert.equal(app.environmentMode,'own');assert(!app.nycPicking);assert($('nycMap').hidden);assert(!$('environmentOwn').hidden);assert.equal(app.V.E.map,oldDraft);assert(document.body.classList.contains('lab-editing'));
+console.log('PASS: Environment tabs, NYC picker, paused simulation, and intact manual-edit draft on returning to Build my own.');

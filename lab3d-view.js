@@ -315,10 +315,10 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   document.fonts?.load?.('18px "Jersey 25"')?.then(() => scene.traverse(o => { const im = o.isSprite && o.material?.map?.image; if (im?._label) { UI.paintPlaceLabel(im, ...im._label); o.material.map.needsUpdate = true; } if(o.isSprite&&o.userData?.text)o.userData.text=null; }));
   const oldPanel = $('agentPanel'), panel = document.createElement('div'); panel.id = 'agentPanel'; panel.className = 'lab-panel'; oldPanel.replaceWith(panel);
   const buildPanel=document.createElement('aside');buildPanel.id='labBuildPanel';buildPanel.className='lab-panel lab-build';document.body.appendChild(buildPanel);
-  buildPanel.setAttribute('aria-label','Build and city generation');
+  buildPanel.setAttribute('aria-label','Environment selection and city generation');
   const participantTypes = [['robot', 'Deliver robots'], ['person', 'Pedestrians'], ['rat', 'Rats']];
   const thumbWidth = 224, thumbHeight = 144;
-  buildPanel.innerHTML=`<div class="lab-heading"><h3>Build</h3><span class="lab-kicker">CITY STUDIO</span></div>
+  buildPanel.innerHTML=`<div class="lab-heading"><h3>Environment</h3></div>
     <div class="lab-row"><b id="labName"></b></div><div class="lab-lin" id="labLin"></div>
     <h4>Town generator</h4><div class="lab-row"><label>Seed <input type="number" id="labSeed" value="12" min="0" style="width:64px"></label><button id="labGen">Generate</button><button id="labRand" title="Random seed">🎲</button></div>
     <div class="lab-row"><button id="labOrig">Reset</button><button id="labEdit">Edit</button></div>
@@ -370,10 +370,23 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     for(const child of [...container.children])if(child!==heading&&child!==actions)body.appendChild(child);
     container.appendChild(body);if(actions){actions.classList.add('lab-build-actions');container.appendChild(actions);}
   }
+  const environmentOwn=buildPanel.querySelector('.lab-panel-scroll');environmentOwn.id='environmentOwn';
+  const environmentTabs=document.createElement('div');environmentTabs.className='environment-tabs';environmentTabs.setAttribute('role','tablist');environmentTabs.setAttribute('aria-label','Environment source');
+  environmentTabs.innerHTML='<button id="selectNYC" role="tab" aria-controls="environmentNYC" aria-selected="false">Select in NYC</button><button id="buildOwn" role="tab" aria-controls="environmentOwn" aria-selected="true">Build my own</button>';
+  buildPanel.querySelector('.lab-heading').after(environmentTabs);
+  const environmentNYC=document.createElement('div');environmentNYC.id='environmentNYC';environmentNYC.className='lab-panel-scroll';environmentNYC.hidden=true;buildPanel.appendChild(environmentNYC);
+  let nycUI=null,ownEnvironmentMap=null,ownEnvironmentDraft=null;app.environmentMode='own';app.nycPicking=false;
+  function environmentMode(mode){
+    app.environmentMode=mode;const nyc=mode==='nyc';environmentOwn.hidden=nyc;environmentOwn.inert=nyc;environmentNYC.hidden=!nyc;
+    document.body.classList.toggle('environment-nyc',nyc);$('selectNYC').setAttribute('aria-selected',String(nyc));$('buildOwn').setAttribute('aria-selected',String(!nyc));app.running=false;
+    if(nyc){nycUI?.show();}else{nycUI?.hide();if(V.S.map.nyc&&ownEnvironmentMap){loadTown(ownEnvironmentMap);if(ownEnvironmentDraft?.editing){replaceDraft(ownEnvironmentDraft.map);setTab('build');}ownEnvironmentMap=null;ownEnvironmentDraft=null;}}
+    control();
+  }
+  $('selectNYC').onclick=()=>environmentMode('nyc');$('buildOwn').onclick=()=>environmentMode('own');
   const perfBody=document.createElement('div');perfBody.className='lab-perf-body';
   for(const child of [...performancePanel.children])if(!child.classList.contains('lab-performance-heading'))perfBody.appendChild(child);
   performancePanel.appendChild(perfBody);
-  const dockPanels=[{el:buildPanel,side:'left',name:'Build'},{el:performancePanel,side:'right',name:'Performance'},{el:panel,side:'right',name:'Learning map'}];
+  const dockPanels=[{el:buildPanel,side:'left',name:'Environment'},{el:performancePanel,side:'right',name:'Performance'},{el:panel,side:'right',name:'Learning map'}];
   for(const dock of dockPanels){
     dock.button=document.createElement('button');dock.button.className='lab-dock-arrow';dock.button.type='button';dock.button.dataset.panel=dock.el.id;dock.button.setAttribute('aria-controls',dock.el.id);document.body.appendChild(dock.button);
     dock.button.onclick=()=>{
@@ -610,6 +623,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   function fitRiverProps(v) {
     const {map, riverCenter} = v;
     const sites = new Map();
+    if(map.nyc)return sites;
     const offsets = [[0, 0], [.5, 0], [-.5, 0], [0, .5], [0, -.5],
       [1, 0], [-1, 0], [0, 1], [0, -1], [.75, .75], [-.75, -.75], [.75, -.75], [-.75, .75]];
     const objects = [...riverProps.keys()].sort((a, b) => Number(b === fountain) - Number(a === fountain));
@@ -648,6 +662,8 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const key = map ? map._key : null; if (key === liftedFor) return; liftedFor = key;
     for (const b of buildings) { b.visible=!lab; const blk = map?.blocks?.find(k => k.name === b.userData.name); b.position.y = b.userData.baseY + (blk ? map.elev[blk.y * W + blk.x] * U * VZ : 0); }
     for (const o of liftables) {
+      if(map?.nyc){if(!Object.hasOwn(o.userData,'beforeNYCVisible'))o.userData.beforeNYCVisible=o.visible;o.visible=false;continue;}
+      if(Object.hasOwn(o.userData,'beforeNYCVisible')){o.visible=o.userData.beforeNYCVisible;delete o.userData.beforeNYCVisible;}
       if (riverProps.has(o)) {
         const site = v ? v.propSites.get(o) : riverProps.get(o);
         o.visible = !!site;
@@ -944,7 +960,9 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     cube.dispose();const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));geometry.computeVertexNormals();
     const shore=Art.isolateOutline(T,Art.silhouetteFill(T,groundDetailMaterial),Art.silhouette(T,geometry,{details:true})),mesh=new T.Mesh(geometry,shore.material),edge=shore.edge;mesh.renderOrder=1;edge.userData.shared=false;detail.name='continuous-water-bank';detail.add(mesh,edge);
     const blocks=map.blocks||[],shadows=new T.InstancedMesh(new T.PlaneGeometry(1,1),pixelShadowMaterial,Math.max(1,blocks.length)),pose=new T.Object3D();shadows.count=blocks.length;
+    if(map.nyc)shadows.count=0;
     blocks.forEach((b,i)=>{pose.position.set(b.x+(b.w-1)/2-CX+.15,.009,b.y+(b.d-1)/2-CZ-.1);pose.rotation.x=-Math.PI/2;pose.scale.set(b.w*.84,b.d*.84,1);pose.updateMatrix();shadows.setMatrixAt(i,pose.matrix);});detail.add(shadows);
+    if(map.nyc)detail.add(architecture.createParcels(map));
     v.groundDetails=detail;v.surface.add(detail);
   }
   function buildTerrain(v) {
@@ -1033,6 +1051,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   function buildPlanting(v) {
     for(const batch of v.planting.children){if(batch.userData.ownedPixelEdges)batch.geometry.dispose();if(batch.isInstancedMesh)batch.dispose();else batch.traverse(o=>{if(o.isInstancedMesh)o.dispose();});}
     v.planting.clear();
+    if(v.map.nyc)return; // NYC parcels are measured; do not scatter fictional trees across them.
     const batches = new Map();
     const ground = (x, y) => terrainSurfaceHeight(v, x, y);
     function fitsLawn(x, y, w, d) {
@@ -1126,6 +1145,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   }
   function buildFoundations(v) {
     const m = v.map; let k = 0;
+    if(m.nyc){v.found.count=0;return;} // Rectangular pads must not replace real footprint polygons.
     for (const b of m.blocks || []) { const z = m.elev[b.y * W + b.x] * U * VZ; dummy.position.set(b.x + (b.w - 1) / 2 - CX, z - .8 + .012, b.y + (b.d - 1) / 2 - CZ); dummy.scale.set(b.w - .12, 1.6, b.d - .12); dummy.updateMatrix(); v.found.setMatrixAt(k, dummy.matrix);
       v.found.setColorAt(k++, col.set(b.role === 'restaurant' ? '#f8e7d0' : '#f6e4cf')); }
     v.found.count = k; v.found.instanceMatrix.needsUpdate = true; if (v.found.instanceColor) v.found.instanceColor.needsUpdate = true;
@@ -1288,6 +1308,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
         s=sprite(cw,ch,3.4,3.4*ch/cw);s.material.map.magFilter=s.material.map.minFilter=T.NearestFilter;s.material.map.generateMipmaps=false;s.material.toneMapped=false;
         const blk=building.block,roof=architecture.roofHeight(blk);
         s.position.set(blk.x+(blk.w-1)/2-CX,v.map.elev[blk.y*W+blk.x]*U*VZ+roof+.7+s.scale.y/2,blk.y+(blk.d-1)/2-CZ);
+        if(blk.acceptsOrders)s.position.x+=pickup?-.7:.7;
         s.userData.anchorY=s.position.y-s.scale.y/2;s.userData.building=building.name;s.userData.pickup=pickup;v.signGroup.add(s);v.badges.set(key,s);
       }
       s.userData.badgeKey=key;s.userData.compact=compact;s.userData.orderTotal=orders.length;s.userData.offset=offset;
@@ -1507,9 +1528,9 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   function control() {
     if (!app.enabled) return;
     $('play').textContent = app.running ? 'Pause' : 'Start';
-    $('play').disabled = app.tab === 'build' && $('bSave').disabled;
-    $('reset').disabled = app.tab === 'build';
-    $('followDog').disabled = app.tab === 'build' || !V.S.sim.robots.length;
+    $('play').disabled=app.nycPicking||(app.tab==='build'&&$('bSave').disabled);
+    $('reset').disabled=app.nycPicking||app.tab==='build';
+    $('followDog').disabled=app.nycPicking||app.tab==='build'||!V.S.sim.robots.length;
     const m = V.S.sim.summary();
     $('gameHud').textContent='';
     $('gameGoal').textContent = 'Delivery Bots · ' + displayTownName(V.S.map) + ' · t = ' + Math.floor(m.time) + ' s';
@@ -1901,6 +1922,14 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   [...$('speed').options].forEach((option,index)=>option.textContent=['Normal 1×','Fast 4×','Medium 2×'][index]);
   $('speed').value='650';setTab('sim');setView('surface');$('labLayer').onchange();control();refreshSim(true);
 
+  if(window.DeliveryNYCMap&&window.DeliveryNYCData){
+    nycUI=window.DeliveryNYCMap.create({document,window,panel:environmentNYC,
+      onPickerChange:show=>{app.nycPicking=show;app.running=false;control();},
+      onImport:(data,agents)=>{
+        const map=window.DeliveryNYCData.makeMap(data,agents,L);map.ordersPerBatch=V.S.map.ordersPerBatch||10;
+        if(!V.S.map.nyc){ownEnvironmentMap=L.cloneMap(V.S.map);ownEnvironmentDraft={editing:app.tab==='build',map:L.cloneMap(V.E.map)};}loadTown(map);setView('surface');window.focusLabLocation?.({x:CX,y:CZ});
+      }});
+  }else{$('selectNYC').disabled=true;environmentNYC.textContent='NYC map scripts could not load. Reload the page.';}
   let slowAt = 0, uiAt = 0;
   function panes(){return [{v:app.tab==='build'?V.E:V.S,pane:app.view}]}
   function chosenAgent() {
@@ -2010,6 +2039,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     },
     frame(now, dt) {
       lastNow = now;
+      if(app.nycPicking){if(now-uiAt>300){uiAt=now;control();syncDockButtons();}return {agent:null,closeup:null};}
       animateFish(app.tab === 'build' ? V.E : V.S, now);
       if (app.running && app.tab !== 'build') {
         const v = V.S; if (!v.sim.done) { v.acc += dt * speed(); let n = 0; while (v.acc >= R.tick && !v.sim.done && n++ < 400) { v.renderFrom=new Map(v.sim.agents.map(a=>[a.id,v.sim.pos(a)]));v.sim.tick(); v.acc -= R.tick; } }
@@ -2021,6 +2051,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       return { agent: chosenAgent(), closeup: null };
     },
     render(renderer, scene, camera) {
+      if(app.nycPicking)return;
       drawBuildingThumbnails(renderer);comparison.refreshArtwork(renderer);
       const [{v,pane}]=panes();comparison.renderer=renderer;comparison.scene=scene;if(v.key==='S')comparison.capture(renderer,scene);pass(v,pane,lastNow,camera);sizePlaceLabels(v,pane,camera,host.clientHeight,T.MathUtils.clamp(host.clientWidth / 65,7.5,9.5));renderer.render(scene,camera);unpass(pane);
     },
