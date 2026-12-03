@@ -20,7 +20,7 @@ function rect(ctx, color, x, y, width, height) {
   ctx.fillRect(x, y, width, height);
 }
 function drawCourierDinosaur(ctx, step, carrying) {
-  const outline = '#242630', skin = '#484d58', shade = '#383b46', light = '#626976';
+  const outline = '#344f68', skin = '#484d58', shade = '#383b46', light = '#626976';
   const stride = step === 0 ? 0 : step === 1 ? 2 : -2;
   rect(ctx, shade, 10, 15, 3, 3);
   rect(ctx, shade, 10 - stride, 17, 3, 3);

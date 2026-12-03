@@ -10,7 +10,7 @@ const RULES = Object.freeze({
   person: { count: 8, speed: 1.2, chaseSpeed: 1.9, eye: 1.6, vision: 4, maxSlope: 0.45, plugTime: 3, chaseGiveUp: 12 },
   rat:    { perRestaurant: 3, surfaceSpeed: 1.45, fleeSpeed: 2.4, tunnelSpeed: 1.2, digSpeed: 0.6, smell: 6, huntRange: 3,
             holeDigTime: 6, emergencyDigTime: 4, climbTime: 1.5, restMin: 8, restMax: 25, forageTime: 60, digRadius: 4, fleeMaxCost: 25 },
-  order:  { count: 20, window: 600, patience: 240 },
+  order:  { count: 10, window: 60, patience: 240 },
   contact:{ cooldown: 5, range: 1 },
   learn:  { robotHalfLife: 400, ratHalfLife: 400, riskCap: 6 },
 });
@@ -39,7 +39,7 @@ function mulberry32(seed) {
 }
 const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 const WALKABLE = { road: true, grass: true, bridge: true, stairs: true };
-const BUILDING = { house: true, restaurant: true };
+const BUILDING = { house: true, restaurant: true, facility: true };
 const manhattan = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 const euclid = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -79,6 +79,9 @@ function validActorCounts(counts) {
 }
 function cloneMap(m) {
   return { version: 2, w: m.w, h: m.h, name: m.name, seed: m.seed, lineage: [...(m.lineage || [])],
+    ...(Array.isArray(m.chargers)?{chargers:m.chargers.slice()}:{}),
+    ...(m.customBridges?{customBridges:m.customBridges.map(b=>({...b,cells:b.cells.slice(),banks:b.banks.slice()}))}:{}),
+    ...(Number.isInteger(m.ordersPerBatch)?{ordersPerBatch:Math.max(1,Math.min(80,m.ordersPerBatch))}:{}),
     blocks: m.blocks ? m.blocks.map(b => ({ ...b })) : null,
     ...(validActorCounts(m.actorCounts) ? { actorCounts: {...m.actorCounts} } : {}),
     ...(Array.isArray(m.river) && m.river.length === m.w && m.river.every(y => Number.isFinite(y) && y >= 0 && y < m.h)
@@ -284,6 +287,8 @@ function applyTerrain(m, field) {
 }
 function bridgeStepAllowed(m, a, b) {
   const sa = m.surface[a], sb = m.surface[b];
+  const custom=(m.customBridges||[]).find(bridge=>bridge.cells.includes(a)||bridge.cells.includes(b));
+  if(custom)return custom.axis==='x'?Math.floor(a/m.w)===Math.floor(b/m.w):a%m.w===b%m.w;
   return !(STRUCT[sa] || STRUCT[sb]) || sa === sb || a % m.w === b % m.w;
 }
 function walkConnected(m) { // every paved / lawn / bridge cell reachable from every other
@@ -408,20 +413,20 @@ class LabSim {
     this.fleet = { risk: new Float32Array(this.n), holeField: new Float32Array(this.n), knownHoles: new Set(), sightings: 0 };
     this.colony = { food: new Float32Array(this.n), danger: new Float32Array(this.n) };
     this.orders=[];this.orderCount=0;this.nextOrderBatch=1;this.archived={delivered:0,stolen:0,timeout:0,deliveryTime:0};
-    this.benchmarkOrders=[];this.benchmarkResult=null;this.makeOrders(); this.spawn();
+    this.benchmarkOrders=[];this.benchmarkResult=null;this.makeOrders(); this.spawn(); this.chargers=(this.map.chargers||this.restaurants.slice(0,3).map(r=>r.door)).filter(i=>WALKABLE[this.map.surface[i]]);this.map.chargers=this.chargers.slice();for(const a of this.robots)a.energy=100;
     return this;
   }
 
   makeOrders(batch=0) {
-    const rng = mulberry32(this.orderSeed * 7919 + 13 + batch*104729), O = RULES.order, times = [];
-    for (let k = 0; k < O.count; k++) times.push(10 + rng() * (O.window - 10));
+    const rng = mulberry32(this.orderSeed * 7919 + 13 + batch*104729), O = RULES.order, count=this.map.ordersPerBatch||O.count, times = [];
+    for (let k = 0; k < count; k++) times.push(10 + rng() * (O.window - 10));
     times.sort((a, b) => a - b);
     const orders = times.map((time, k) => {
       const t=time+batch*RULES.order.window;
       const r = rng(); if (!this.houses.length || !this.restaurants.length) return null;
       const house = this.houses[Math.floor(r * this.houses.length)];
       const rest = this.restaurants.slice().sort((a, b) => manhattan(a.doorP, house.doorP) - manhattan(b.doorP, house.doorP) || a.i - b.i)[0];
-      return { id: 'O' + String(batch*O.count+k + 1).padStart(2, '0'), house, restaurant: rest, createdAt: Math.round(t * 2) / 2, deadline: Math.round(t * 2) / 2 + O.patience,
+      return { id: 'O' + String(batch*count+k + 1).padStart(2, '0'), house, restaurant: rest, createdAt: Math.round(t * 2) / 2, deadline: Math.round(t * 2) / 2 + O.patience,
         status: 'scheduled', robot: null, pickedAt: null, doneAt: null, unreachable: false, checkAt: 0 };
     }).filter(Boolean);
     this.orders.push(...orders);this.orderCount+=orders.length;
@@ -540,7 +545,7 @@ class LabSim {
 
   startMove(a, j, dur, layer = a.layer) {
     const p = this.P(j);
-    if (a.type !== 'person' && (!a.navigation || !a.navigation.points)) this.rememberRoute(a, {goal:j,path:[j]});
+    if (!a.navigation || !a.navigation.points) this.rememberRoute(a, {goal:j,path:[j]});
     if (layer !== a.layer) {
       this.rememberRoute(a, {goal:j,path:[]});
       const target = {...a.navigation.goal, layer, z:this.map.elev[j]-(layer==='under'?RULES.groundDepth:0)};
@@ -604,9 +609,9 @@ class LabSim {
   finishOrder(o, status) {
     if(FINAL[o.status])return;
     o.status = status; o.doneAt = this.time;
-    if(this.benchmarkOrders.length<RULES.order.count){
+    if(this.benchmarkOrders.length<20){
       this.benchmarkOrders.push({status,latency:o.doneAt-o.createdAt});
-      if(this.benchmarkOrders.length===RULES.order.count){
+      if(this.benchmarkOrders.length===20){
         const orders=this.benchmarkOrders,delivered=orders.filter(o=>o.status==='delivered');
         const metrics={sampleSize:orders.length,time:this.time,delivered:delivered.length,stolen:orders.filter(o=>o.status==='stolen').length,timeout:orders.filter(o=>o.status==='timeout').length,successRate:delivered.length/orders.length,avgTime:delivered.length?delivered.reduce((sum,o)=>sum+o.latency,0)/delivered.length:null};
         this.benchmarkResult=Object.freeze({...metrics,fitness:fitness(metrics)});
@@ -623,7 +628,7 @@ class LabSim {
     }
     for (const o of this.orders) {
       if (o.status !== 'waiting' || this.time < o.checkAt) continue;
-      const idle = this.robots.filter(r => !r.order).sort((a, b) => manhattan(a, o.restaurant.doorP) - manhattan(b, o.restaurant.doorP) || (a.id < b.id ? -1 : 1));
+      const idle = this.robots.filter(r => !r.order && r.state!=='charging' && r.state!=='toCharge' && (r.energy??100)>20).sort((a, b) => manhattan(a, o.restaurant.doorP) - manhattan(b, o.restaurant.doorP) || (a.id < b.id ? -1 : 1));
       let assigned = false;
       for (const r of idle) {
         if (this.robotPath(r, o.restaurant.door) && this.search(o.restaurant.door, (i, j) => this.surfaceCost('robot', i, j, 1), i => i === o.house.door)) {
@@ -640,7 +645,12 @@ class LabSim {
     a.navigation=null;
     const here = this.idx(a.x, a.y), o = a.order;
     let goal = null;
-    if (o && a.state === 'toRestaurant') goal = o.restaurant.door;
+    if(this.chargers.length && ((a.energy??100)<=0 || (!o&&(a.energy??100)<25) || a.state==='toCharge' || a.state==='charging')){
+      goal=this.chargers.slice().sort((i,j)=>manhattan(a,this.P(i))-manhattan(a,this.P(j)))[0];a.state='toCharge';
+      if(here===goal){a.state='charging';this.rememberRoute(a,{goal,path:[]});a.busy=RULES.tick;a.busyKind='charge';return;}
+    }
+    if (goal!=null) {}
+    else if (o && a.state === 'toRestaurant') goal = o.restaurant.door;
     else if (o && a.state === 'delivering') goal = o.house.door;
     else if (!o) { const near = this.restaurants.slice().sort((p, q) => manhattan(a, p.doorP) - manhattan(a, q.doorP))[0]; goal = near ? near.door : null; a.state = 'idle'; }
     if (goal == null) { a.busy = RULES.tick; a.busyKind = 'wait'; return; }
@@ -674,6 +684,7 @@ class LabSim {
   }
 
   thinkPerson(a) {
+    a.navigation=null;
     const R = RULES.person, here = this.idx(a.x, a.y);
     // Perception: rats first (chase), then holes (plug).
     const rats = this.visibleSurfaceAgents(a, 'rat', R.vision, R.eye).filter(r => r.state !== 'flee');
@@ -682,7 +693,7 @@ class LabSim {
       const r = this.agents.find(b => b.id === a.target);
       if (!r || r.layer !== 'surface' || r.state === 'flee' || this.time - a.since > R.chaseGiveUp) { a.state = 'wander'; a.target = null; }
       else {
-        const c = this.cellOf(r), goal = this.idx(c.x, c.y), plan = this.search(here, (i, j) => this.surfaceCost('person', i, j, R.chaseSpeed), i => i === goal, 60);
+        const c = this.cellOf(r), goal = this.idx(c.x, c.y), plan = this.rememberRoute(a,this.search(here, (i, j) => this.surfaceCost('person', i, j, R.chaseSpeed), i => i === goal, 60),goal);
         if (plan && plan.path.length) { a.path = plan.path; this.startMove(a, plan.path[0], this.surfaceCost('person', here, plan.path[0], R.chaseSpeed)); return; }
         a.state = 'wander';
       }
@@ -695,7 +706,7 @@ class LabSim {
       if (!this.holes.has(a.target)) { a.state = 'wander'; a.target = null; }
       else if (here === a.target) { a.busy = R.plugTime; a.busyKind = 'plug'; this.icon(a, '🧱 PLUG', R.plugTime); return; }
       else {
-        const goal = a.target, plan = this.search(here, (i, j) => this.surfaceCost('person', i, j, R.speed), i => i === goal, 120);
+        const goal = a.target, plan = this.rememberRoute(a,this.search(here, (i, j) => this.surfaceCost('person', i, j, R.speed), i => i === goal, 120),goal);
         if (plan && plan.path.length) { a.path = plan.path; this.startMove(a, plan.path[0], this.surfaceCost('person', here, plan.path[0], R.speed)); return; }
         a.state = 'wander'; a.target = null;
       }
@@ -831,7 +842,9 @@ class LabSim {
     for (let k = 0; k < n && !this.done; k++) this.tick();
   }
   tick() {
-    const dt = RULES.tick; this.time = Math.round((this.time + dt) * 100) / 100;
+    const dt = RULES.tick;
+    for(const a of this.robots){if(a.state==='charging'){a.energy=Math.min(100,(a.energy??100)+dt*20);if(a.energy>=100){a.state=a.order?(a.carrying?'delivering':'toRestaurant'):'idle';a.busy=0;}}else a.energy=Math.max(0,(a.energy??100)-dt*(100/600));}
+    this.time = Math.round((this.time + dt) * 100) / 100;
     if(this.continuous&&this.time>=this.nextOrderBatch*RULES.order.window){this.archiveOrders();this.makeOrders(this.nextOrderBatch++);}
     this.updateOrders();
     for (const a of this.robots) if (a.layer === 'surface') this.senseRobot(a);
@@ -901,6 +914,92 @@ function* evolve({ seed = 1, epochs = 10, orderSeeds = [7, 8], relief = 6, start
   }
 }
 
-const api = { RULES, INFLUENCES, TOWN, LabSim, townMap, generateMap, mutateMap, cloneMap, blankMap, roadsConnected, walkConnected, riverClearance, RIVER_CLEARANCE, MAX_ACTOR_COUNT, validActorCounts, buildingDoor, paintBlocks, flattenBlocks, protectNests, evaluate, evolve, fitness, mulberry32, MUTATIONS, pct };
+// Rectangle editing is atomic: a water selection must leave buildings, entrances and bridges intact.
+function editWaterRegion(map,start,end,water=true){
+  if(![start.x,start.y,end.x,end.y].every(Number.isInteger))return {error:'Select a region inside the map.'};
+  const x0=Math.min(start.x,end.x),x1=Math.max(start.x,end.x),y0=Math.min(start.y,end.y),y1=Math.max(start.y,end.y);
+  if(x0<0||y0<0||x1>=map.w||y1>=map.h)return {error:'Select a region inside the map.'};
+  const doors=new Set();
+  for(const block of map.blocks||[]){const cells=[];for(let y=block.y;y<block.y+block.d;y++)for(let x=block.x;x<block.x+block.w;x++)cells.push(y*map.w+x);const door=buildingDoor(map,cells);if(door!=null)doors.add(door);}
+  const cells=[];
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+    const i=y*map.w+x;
+    if(['house','restaurant','facility','bridge','stairs'].includes(map.surface[i])||doors.has(i))return {error:'Keep the selection clear of buildings, entrances and bridges.'};
+    cells.push(i);
+  }
+  const next=cloneMap(map);let changed=false;
+  for(const i of cells){
+    if(water&&next.surface[i]!=='water'){next.surface[i]='water';next.under[i]='water';next.elev[i]=0;changed=true;}
+    else if(!water&&next.surface[i]==='water'){next.surface[i]='road';next.under[i]='soil';next.elev[i]=0;changed=true;}
+  }
+  if(changed)delete next.river;
+  return {map:next,changed,cells};
+}
+// Continuous brush strokes interpolate missed pointer samples and skip protected cells.
+function paintWaterStroke(map,points,water=true){
+  const protectedCells=new Set();
+  for(const block of map.blocks||[]){const cells=[];for(let y=block.y;y<block.y+block.d;y++)for(let x=block.x;x<block.x+block.w;x++){const i=y*map.w+x;cells.push(i);protectedCells.add(i);}const door=buildingDoor(map,cells);if(door!=null)protectedCells.add(door);}
+  const next=cloneMap(map),changed=new Set();
+  const dab=(x,y)=>{
+    if(x<0||y<0||x>=map.w||y>=map.h)return;const i=y*map.w+x,s=next.surface[i];
+    if(protectedCells.has(i)||['bridge','stairs','house','restaurant','facility'].includes(s))return;
+    if(water&&s!=='water'){next.surface[i]='water';next.under[i]='water';next.elev[i]=0;changed.add(i);}
+    else if(!water&&s==='water'){next.surface[i]='road';next.under[i]='soil';next.elev[i]=0;changed.add(i);}
+  };
+  let previous=null;
+  for(const point of points){
+    if(!Number.isInteger(point.x)||!Number.isInteger(point.y)){previous=null;continue;}
+    const from=previous||point,steps=Math.max(Math.abs(point.x-from.x),Math.abs(point.y-from.y),1);
+    for(let k=0;k<=steps;k++)dab(Math.round(from.x+(point.x-from.x)*k/steps),Math.round(from.y+(point.y-from.y)*k/steps));previous=point;
+  }
+  if(changed.size)delete next.river;
+  return {map:next,changed:changed.size>0,cells:[...changed]};
+}
+function planBridge(map,x,y){
+  const i=y*map.w+x;if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=map.w||y>=map.h||map.surface[i]!=='water')return {error:'Point at water between two banks.'};
+  const candidates=[];
+  for(const [axis,dx,dy] of [['x',1,0],['y',0,1]]){
+    const cells=new Set([i]),banks=[];let valid=true;
+    for(const sign of [-1,1]){
+      let xx=x,yy=y,land=false;
+      for(let k=0;k<16;k++){
+        xx+=dx*sign;yy+=dy*sign;if(xx<0||yy<0||xx>=map.w||yy>=map.h)break;
+        const j=yy*map.w+xx,s=map.surface[j];
+        if(s==='water'){cells.add(j);continue;}
+        if(s==='road'||s==='grass'){banks.push(j);land=true;}break;
+      }
+      if(!land)valid=false;
+    }
+    if(valid&&cells.size<=12)candidates.push({axis,cells:[...cells].sort((a,b)=>a-b),banks});
+  }
+  candidates.sort((a,b)=>a.cells.length-b.cells.length);
+  return candidates[0]||{error:'A bridge needs clear banks on both ends and a span of at most 12 cells.'};
+}
+function placeBridge(map,x,y){
+  const plan=planBridge(map,x,y);if(plan.error)return plan;
+  const next=cloneMap(map);for(const i of plan.cells){next.surface[i]='bridge';next.elev[i]=.48;next.under[i]='water';}
+  next.customBridges||=[];next.customBridges.push({...plan,id:'bridge-'+(next.customBridges.length+1)});delete next.river;
+  return {map:next,changed:true,bridge:plan};
+}
+function randomizeMap(seed){
+  const rng=mulberry32(seed^0x7f4a7c15),map=generateMap(seed,{relief:0});
+  const old=map.blocks;map.blocks=old.filter(()=>rng()<.72);if(map.blocks.length<10)map.blocks=old.slice(0,10);
+  for(const b of old)for(let y=b.y;y<b.y+b.d;y++)for(let x=b.x;x<b.x+b.w;x++)map.surface[y*map.w+x]='road';
+  const shuffled=map.blocks.slice().sort((a,b)=>a.x-b.x);for(let i=shuffled.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];}
+  const kitchens=2+Math.floor(rng()*Math.min(5,shuffled.length-4)),facilities=1+Math.floor(rng()*Math.min(7,shuffled.length-kitchens-2));
+  shuffled.forEach((b,i)=>{b.role=i<kitchens?'restaurant':i<kitchens+facilities?'facility':'house';if(b.role==='facility')b.kind=i%2?'park':'toilet';});paintBlocks(map);protectNests(map);
+  for(let i=0;i<map.surface.length;i++){if(map.surface[i]==='bridge'){map.surface[i]='water';map.elev[i]=0;}else if(map.surface[i]==='stairs'){map.surface[i]='road';map.elev[i]=0;}}
+  delete map.customBridges;delete map.river;
+  let result=map;
+  for(let k=0,n=2+Math.floor(rng()*7);k<n;k++){
+    const x=Math.floor(rng()*map.w),y=Math.floor(rng()*map.h),end={x:Math.min(map.w-1,x+Math.floor(rng()*4)),y:Math.min(map.h-1,y+Math.floor(rng()*3))};result=paintWaterStroke(result,[{x,y},end]).map;
+  }
+  for(let k=0,n=1+Math.floor(rng()*4);k<n;k++){
+    const candidates=[];for(let y=0;y<map.h;y++)for(let x=0;x<map.w;x++)if(!planBridge(result,x,y).error)candidates.push({x,y});
+    if(!candidates.length)break;const p=candidates[Math.floor(rng()*candidates.length)];result=placeBridge(result,p.x,p.y).map;
+  }
+  result.actorCounts={robot:1+Math.floor(rng()*8),person:2+Math.floor(rng()*14),rat:2+Math.floor(rng()*18)};return result;
+}
+const api = { RULES, INFLUENCES, TOWN, LabSim, townMap, generateMap, randomizeMap, mutateMap, cloneMap, blankMap, roadsConnected, walkConnected, riverClearance, RIVER_CLEARANCE, MAX_ACTOR_COUNT, validActorCounts, editWaterRegion, paintWaterStroke, planBridge, placeBridge, buildingDoor, paintBlocks, flattenBlocks, protectNests, evaluate, evolve, fitness, mulberry32, MUTATIONS, pct };
 if (typeof module !== 'undefined') module.exports = api; else root.BluehavenLab = api;
 })(typeof window !== 'undefined' ? window : globalThis);

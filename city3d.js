@@ -340,7 +340,7 @@ function updateCamera(view){
  camera.right=unit*(width/2-offX);
  camera.top=unit*(height/2+offY);
  camera.bottom=-unit*(height/2-offY);
- camera.position.set(center.x+Math.sin(angle)*62,62+center.y,center.z+Math.cos(angle)*62);
+ camera.position.set(center.x+Math.sin(angle)*62,(window.agentView?.active()&&window.labApp?.view==='surface'?42:62)+center.y,center.z+Math.cos(angle)*62);
  camera.lookAt(center);
  camera.updateMatrixWorld();
  camera.updateProjectionMatrix();
@@ -371,11 +371,13 @@ function stopFollowing() {
   window.agentView?.stopFollowing();
 }
 host.addEventListener('pointerdown', event => {
+  if(event.button===0&&window.agentView?.beginPaint?.(mapRay(event))){drag=null;host.setPointerCapture(event.pointerId);return;}
   drag = {x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY};
   moved = false;
   host.setPointerCapture(event.pointerId);
 });
 host.addEventListener('pointermove', event => {
+  if(window.labApp?.paintActive){window.agentView.updatePaint(mapRay(event));return;}
   if (!drag) {
     if (window.labApp?.tab === 'build') window.agentView?.hover(mapRay(event));
     return;
@@ -395,8 +397,9 @@ host.addEventListener('pointermove', event => {
   updateCamera();
 });
 host.addEventListener('pointerleave', () => window.agentView?.hover(null));
-host.addEventListener('pointercancel', () => { drag = null; window.agentView?.hover(null); });
+host.addEventListener('pointercancel', () => { window.agentView?.cancelPaint?.();drag = null; window.agentView?.hover(null); });
 host.addEventListener('pointerup', event => {
+  if(window.labApp?.paintActive){window.agentView.endPaint(mapRay(event));drag=null;return;}
   const wasClick = drag && !moved;
   drag = null;
   if (!wasClick) return;

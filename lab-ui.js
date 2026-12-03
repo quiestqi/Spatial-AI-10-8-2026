@@ -30,7 +30,7 @@
     }
   }
   const comparisonConfig=options=>JSON.stringify([options.orderSeed,options.agentSeed,!!options.learning,
-    ...(options.actorCounts ? [options.actorCounts.robot, options.actorCounts.person, options.actorCounts.rat] : [])]);
+    ...(options.actorCounts ? [options.actorCounts.robot, options.actorCounts.person, options.actorCounts.rat] : []),...(options.ordersPerBatch&&options.ordersPerBatch!==10?[options.ordersPerBatch]:[])]);
   const copyRecord=record=>JSON.parse(JSON.stringify(record));
   class ComparisonHistory{
     constructor({storage=null,key='bluehaven-comparisons-v1'}={}){
@@ -49,7 +49,7 @@
       this.best=[copyRecord(record),...this.best.filter(r=>comparisonConfig(r.options)!==comparisonConfig(record.options))].slice(0,4);this.save();return true;
     }
     remember(record){this.previous=copyRecord(record);this.save()}
-    updatePreview(id,preview){let changed=false;for(const record of [...this.best,this.previous].filter(Boolean))if(record.id===id&&record.preview!==preview){record.preview=preview;changed=true}if(changed)this.save()}
+    updatePreview(id,preview,previewArt){let changed=false;for(const record of [...this.best,this.previous].filter(Boolean))if(record.id===id&&(record.preview!==preview||(previewArt&&record.previewArt!==previewArt))){record.preview=preview;if(previewArt)record.previewArt=previewArt;changed=true}if(changed)this.save()}
   }
 
   // Place labels: white frosted plate, hairline blue edge, blue lettering and a small diamond (orange for kitchens).
@@ -59,7 +59,7 @@
     const { width, height } = canvas;
     ctx.clearRect(0, 0, width, height);
     const size = Math.round((parseFloat(String(font).match(/(\d+(?:\.\d+)?)px/)?.[1]) || 40) * .92);
-    ctx.font = `600 ${size}px 'Space Grotesk', system-ui, sans-serif`;
+    ctx.font = `600 ${size}px 'Jersey 25', monospace`;
     if ('letterSpacing' in ctx) ctx.letterSpacing = (size * .08).toFixed(1) + 'px';
     const plateHeight = height * .6, padding = plateHeight * .42, mark = plateHeight * .2;
     const textWidth = Math.min(ctx.measureText(text).width, width - 2 * padding - mark * 2 - 16);
@@ -88,18 +88,11 @@
   const badgeGlyphs = {
     '0':[7,5,5,5,7], '1':[2,6,2,2,7], '2':[7,1,7,4,7], '3':[7,1,7,1,7], '4':[5,5,7,1,1],
     '5':[7,4,7,1,7], '6':[7,4,7,5,7], '7':[7,1,1,1,1], '8':[7,5,7,5,7], '9':[7,5,7,1,7],
-    A:[2,5,7,5,5], C:[7,4,4,4,7], I:[7,2,2,2,7], K:[5,5,6,5,5], N:[5,7,7,7,5],
+    '#':[5,7,5,7,5], ':':[0,2,0,2,0], '/':[1,1,2,4,4], '+':[0,2,7,2,0], B:[6,5,6,5,6], D:[6,5,5,5,6], E:[7,4,6,4,7], F:[7,4,6,4,4], G:[7,4,5,5,7], H:[5,5,7,5,5], L:[4,4,4,4,7], M:[5,7,7,5,5], R:[6,5,6,5,5], S:[7,4,7,1,7], V:[5,5,5,5,2], X:[5,5,2,5,5], A:[2,5,7,5,5], C:[7,4,4,4,7], I:[7,2,2,2,7], K:[5,5,6,5,5], N:[5,7,7,7,5],
     O:[7,5,5,5,7], P:[7,5,7,4,4], T:[7,2,2,2,2], U:[5,5,5,5,7], W:[5,5,7,7,5], Y:[5,5,2,2,2],
   };
-  function badgeText(ctx, text, x, y, size, color) {
-    ctx.fillStyle = color;
-    [...text].forEach((letter, index) => {
-      badgeGlyphs[letter]?.forEach((row, dy) => {
-        for (let dx = 0; dx < 3; dx++) {
-          if (row & (4 >> dx)) ctx.fillRect(x + (index * 4 + dx) * size, y + dy * size, size, size);
-        }
-      });
-    });
+  function badgeText(ctx,text,x,y,size,color){
+    ctx.fillStyle=color;ctx.font=(size*6+2)+'px "Jersey 25", monospace';ctx.textAlign='left';ctx.textBaseline='top';ctx.fillText(text,x,y-1);
   }
   function paintOrderBadge(canvas, seconds, remaining, id, status) {
     const ctx = canvas.getContext('2d');
@@ -122,6 +115,46 @@
     block(accent, 54, 28, 3, 3);
   }
 
+  // Tiny drawn food sprites avoid platform-dependent emoji and stay crisp at nearest filtering.
+  function paintFood(ctx,x,y,kind){
+    const p=(color,dx,dy,w,h)=>{ctx.fillStyle=color;ctx.fillRect(x+dx,y+dy,w,h);};
+    if(kind%2===0){
+      p('#81532f',1,5,18,11);p('#efb96b',3,2,14,5);p('#f8d792',1,5,18,3);
+      p('#69a66d',0,9,20,2);p('#e9856c',2,11,16,2);p('#795039',1,13,18,3);p('#f3bd74',2,16,16,3);
+      for(const dx of [5,10,14])p('#fff0c4',dx,4,2,1);
+    }else{
+      p('#466375',0,9,20,4);p('#fff4dc',2,12,16,5);p('#e9b565',4,8,12,3);p('#79b077',5,7,3,2);
+      p('#fff4dc',5,17,10,2);p('#d49a66',3,3,1,7);p('#d49a66',7,2,1,8);
+    }
+  }
+  function paintBuildingOrders(canvas, heading, rows, total){
+    const ctx=canvas.getContext('2d'),w=canvas.width;
+    const rect=(c,x,y,ww,hh)=>{ctx.fillStyle=c;ctx.fillRect(x,y,ww,hh);};
+    ctx.clearRect(0,0,w,canvas.height);ctx.imageSmoothingEnabled=false;
+    rect('#344f68',2,1,w-4,canvas.height-4);rect('#344f68',0,3,w,canvas.height-8);
+    rect('#fff9e9',3,4,w-6,canvas.height-10);rect(heading==='PICKUP'?'#bae6d5':'#cadcf7',3,4,w-6,16);
+    // Small bitmap house/bag icons use the same square-pixel language as the buildings.
+    rect('#466b86',9,8,11,8);rect('#d4edf1',11,10,7,4);
+    if(heading==='HOME'){for(let k=0;k<5;k++)rect('#466b86',9+k,7-k,11-k*2,1);rect('#466b86',14,12,2,4);}
+    else{rect('#466b86',12,5,5,2);rect('#d4edf1',13,6,3,2);}
+    badgeText(ctx,heading,26,7,2,'#344f68');
+    rows.forEach((row,index)=>{
+      const y=25+index*35;paintFood(ctx,7,y,Number(row.id.replace(/\D/g,''))||0);
+      badgeText(ctx,'#'+row.id.replace(/^O/,''),33,y,2,'#344f68');
+      if(heading==='PICKUP'){
+        rect(row.label==='READY'?'#c2e8bb':'#ffe1a3',88,y-1,61,12);
+        badgeText(ctx,row.label,92,y+2,1,row.label==='READY'?'#39694d':'#966234');
+      }else{
+        // The clock is as readable as the order number, rather than tiny secondary text.
+        rect('#4b6d88',77,y+1,9,9);rect('#fff9e9',79,y+2,5,7);rect('#4b6d88',81,y+3,1,3);rect('#4b6d88',81,y+5,3,1);
+        badgeText(ctx,row.label,92,y,2,row.remaining<.25?'#b55748':'#344f68');
+        badgeText(ctx,row.status==='carrying'?'ON WAY':'WAITING',33,y+13,1,'#526b83');
+      }
+      for(let k=0;k<10;k++)rect(k<Math.ceil(row.remaining*10)?(row.remaining<.25?'#e6977b':'#76c6a7'):'#d9dfe4',33+k*11,y+23,9,3);
+    });
+    if(total>rows.length)badgeText(ctx,'+'+(total-rows.length)+' MORE',8,canvas.height-10,1,'#526b83');
+  }
+
   function agentDisplayName(id) {
     return typeof id === 'string' ? id.replace(/^K-(\d+)$/, 'D$1') : '';
   }
@@ -131,5 +164,5 @@
       .replace(/\bK-\d+\b/g,'🤖').replace(/\bR-\d+\b/g,'🐀').replace(/\bP-\d+\b/g,'🚶')
       .replace(/\b(?:delivery dogs?|robots?)\b/gi,'🤖').replace(/\brats?\b/gi,'🐀').replace(/\bpedestrians?\b/gi,'🚶');
   }
-  return {heatColor,EventFeed,eventText,ComparisonHistory,comparisonConfig,paintPlaceLabel,paintOrderBadge,agentDisplayName};
+  return {heatColor,EventFeed,eventText,ComparisonHistory,comparisonConfig,paintPlaceLabel,paintOrderBadge,paintBuildingOrders,agentDisplayName};
 });

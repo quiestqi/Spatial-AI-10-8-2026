@@ -20,5 +20,5 @@ rat.move.t=rat.move.dur;sim.arrive(rat);assert.equal(sim.distanceMetrics(rat).ro
 // Reading metrics is passive and deterministic.
 const before=JSON.stringify(sim);sim.distanceMetrics(rat);sim.distanceMetrics(a);assert.equal(JSON.stringify(sim),before);
 const running=new L.LabSim(L.townMap());for(let n=0;n<100;n++)running.tick();
-for(const agent of [...running.robots,...running.rats]){const d=running.distanceMetrics(agent);if(d&&d.route!=null)assert(d.route+1e-8>=d.straight);}
+for(const agent of running.agents){const d=running.distanceMetrics(agent);if(d&&d.route!=null)assert(d.route+1e-8>=d.straight);}
 console.log('✓ physical route lengths, slopes, progress, rat layer changes and passive queries');

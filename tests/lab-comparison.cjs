@@ -11,10 +11,10 @@ while(live.time<2401){
 }
 assert(benchmark);assert.equal(benchmark.sampleSize,20);assert.equal(benchmark.delivered+benchmark.stolen+benchmark.timeout,20);assert(Object.isFrozen(live.benchmarkResult));
 assert.equal(live.done,false,'The visible city continues beyond the old 1200-second cutoff');
-assert.equal(live.orderCount,100);assert(live.summary().finished>20);assert(live.orders.length<=40,'Completed orders are archived instead of accumulating forever');
+assert.equal(live.orderCount,L.RULES.order.count*(1+Math.floor(live.time/L.RULES.order.window)));assert(live.summary().finished>20);assert(live.orders.length<=L.RULES.order.count*(2+Math.ceil(L.RULES.order.patience/L.RULES.order.window)),'Completed orders are archived instead of accumulating forever');
 const summary=live.summary();assert.equal(summary.total,summary.finished+live.orders.filter(o=>!['delivered','stolen','timeout'].includes(o.status)).length);
 assert.equal(summary.thefts,summary.stolen);assert.throws(()=>live.runToEnd(),/no end/);
-live.reset();assert.equal(live.orderCount,20);assert.equal(live.benchmarkResult,null);assert.equal(live.benchmarkOrders.length,0);
+live.reset();assert.equal(live.orderCount,L.RULES.order.count);assert.equal(live.benchmarkResult,null);assert.equal(live.benchmarkOrders.length,0);
 const options={orderSeed:7,agentSeed:11,learning:true},data=new Map(),storage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value)};
 const history=new ComparisonHistory({storage});
 const record=(id,fitness,opts=options)=>({id,map:L.cloneMap(map),options:{...opts},preview:'data:image/webp;base64,AAAA',elapsed:700,progress:20,metrics:{},benchmark:{sampleSize:20,fitness}});

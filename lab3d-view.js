@@ -1,5 +1,5 @@
 /* Environment Lab inside the Bluehaven 3D town.
-   Rules live in lab-engine.js. This file draws them: a smooth terrain with a sunken canal, frosted-glass town,
+   Rules live in lab-engine.js. This file draws them: terrain with a sunken canal, concept-led pixel architecture,
    the rats' underground world, holes, orders, learning maps, and the side panel. */
 (function () {
 'use strict';
@@ -8,10 +8,13 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   const W = L.TOWN.W, H = L.TOWN.H, N = W * H, SUB = 4;
   const pct = v => v == null ? '—' : Math.round(v * 100) + '%', secs = v => v == null ? '—' : Math.round(v) + ' s';
   const UI = window.BluehavenLabUI, pixelActors = window.BluehavenPixels;
+  const displayTownName=map=>(map?.name||'Delivery City').replace(/Bluehaven/g,'Delivery City');
+  const ART_REVISION='delivery-scene-v2|'+[...document.querySelectorAll('script[src]')].map(s=>s.getAttribute('src')).filter(src=>/art-style|building-assets|pixel-buildings|pixel-agents|lab3d-view|city3d|lab-skin/.test(src)).join('|');
   const ACTIVE = { waiting: 1, assigned: 1, carrying: 1 };
   const app = { enabled: true, running: false, tab: 'sim', view: 'surface', layer: 'surface', selected: null, followRobot: null, selPane: 'surface', cell: null };
   window.labApp = app; window.agentsApp = app; // the legacy city-life loop pauses while the lab is on
   const scene = city.parent;
+  const Art=window.DeliveryArt||window.BluehavenBuildings.artStyle,artPalette=Art.palette;
 
   /* ================= surface materials and lighting ================= */
   const gradient = new T.DataTexture(new Uint8Array([88, 88, 88, 255, 150, 150, 150, 255, 205, 205, 205, 255, 255, 255, 255, 255]), 4, 1, T.RGBAFormat);
@@ -105,91 +108,49 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       if (mesh.material.transparent) setGlassHeight(mesh, bounds.min.y, bounds.max.y - bounds.min.y);
     });
   }
+  const architecture = window.BluehavenBuildings.createCatalog(T);
   for (const building of buildings) {
-    const block = blocksByName.get(building.userData.name);
-    const tint = buildingTints[block?.kind] || lightBlue;
-    if (!glassMaterials.has(tint)) {
-      const body = new T.Color(tint);
-      const detail = tint === milkyWhite ? new T.Color('#b4c9ed') : body.clone().multiplyScalar(.87);
-      glassMaterials.set(tint, {
-        body: frostedGlass(body, tint === deepBlue ? .48 : .44), detail: frostedGlass(detail, .36),
-        edge: new T.LineBasicMaterial({ color: detail, transparent: true, opacity: .25, depthWrite: false }),
-        trimEdge: new T.LineBasicMaterial({ color: detail, transparent: true, opacity: .14, depthWrite: false }),
-      });
-    }
-    const finish = glassMaterials.get(tint);
-    const bounds = new T.Box3().setFromObject(building);
-    const height = Math.max(.01, bounds.max.y - building.position.y);
-    const facade = new T.Box3();
-    building.traverse(object => {
-      if (!object.isMesh) return;
-      const { geometry } = object;
-      if (!geometry.boundingBox) geometry.computeBoundingBox();
-      facade.union(meshBounds.copy(geometry.boundingBox).applyMatrix4(object.matrixWorld));
-      const source = object.material.color.getHexString();
-      const size = geometry.parameters;
-      const pane = geometry.type === 'BoxGeometry' && Math.min(size.width, size.depth) <= .04;
-      const detail = pane || source === '1d4d90' || source === 'b8c9e3';
-      object.material = detail ? finish.detail : finish.body;
-      object.castShadow = false;
-      setGlassHeight(object, building.position.y, height);
-      for (const child of object.children) if (child.isLineSegments) {
-        child.material = detail ? finish.trimEdge : finish.edge;
-        child.renderOrder = 1;
-      }
-    });
-    if (!facade.isEmpty()) facades.push({left: facade.min.x + CX, right: facade.max.x + CX, top: facade.min.z + CZ, bottom: facade.max.z + CZ});
-    bounds.getSize(point);
-    const shadow = new T.Mesh(new T.PlaneGeometry((block?.w ?? point.x) + .75, (block?.d ?? point.z) + .75), contactMaterial);
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.set(.10, .049, -.11);
-    shadow.renderOrder = -1;
-    shadow.raycast = () => {}; // Keep the original workshop picking surfaces.
-    building.add(shadow);
+    const block=blocksByName.get(building.userData.name);if(!block)continue;
+    for(const child of [...building.children]){if(child.isSprite)disposeSprite(child);building.remove(child);}
+    const model=architecture.create({...block,role:L.TOWN.restaurants.includes(block.name)?'restaurant':'house'});
+    building.add(model);building.userData.roofHeight=model.userData.roofHeight;
+    building.updateMatrixWorld(true);
+    facades.push({left:block.x-.5,right:block.x+block.w-.5,top:block.y-.5,bottom:block.y+block.d-.5});
   }
   const buildStyles = [
-    { kind: 'rowhouse', label: 'Terrace', w: 2, d: 2 },
-    { kind: 'shop', label: 'Storefront', w: 2, d: 2 },
-    { kind: 'apartments', label: 'Apartments', w: 3, d: 2 },
-    { kind: 'glass', label: 'Glass tower', w: 3, d: 3 },
-  ].flatMap(style => {
-    const source = [...blocksByName.values()].find(block => block.kind === style.kind);
-    const model = source && buildings.find(building => building.userData.name === source.name);
-    return model ? [{ ...style, source, model }] : [];
-  });
+    {kind:'shop',label:'Restaurant',role:'restaurant',w:3,d:3},
+    {kind:'rowhouse',label:'Delivery building',role:'house',w:3,d:3},
+    {kind:'park',label:'Infrastructure',role:'facility',w:3,d:3},
+  ].map(style=>({...style,source:{kind:style.kind,role:style.role,w:style.w,d:style.d,height:architecture.height(style)}}));
   function copyBuilding(style, block, elevated) {
-    const model = style.model.clone(true);
-    model.traverse(part => { if (part.isSprite || part.material === contactMaterial) part.visible = false; });
-    model.position.set(block.x + (block.w - 1) / 2 - CX, elevated, block.y + (block.d - 1) / 2 - CZ);
-    model.scale.set(block.w / style.source.w, 1, block.d / style.source.d);
+    const model=architecture.create({...style.source,...block,role:block.role || style.role || style.source.role || (style.kind==='shop'?'restaurant':'house')});
+    model.position.set(block.x+(block.w-1)/2-CX,elevated,block.y+(block.d-1)/2-CZ);
     return model;
   }
   function buildingMeshBounds(model) {
     model.updateMatrixWorld(true);
     const bounds = new T.Box3();
     model.traverse(part => {
-      if (part.isMesh && part.visible) bounds.union(meshBounds.copy(part.geometry.boundingBox).applyMatrix4(part.matrixWorld));
+      if(part.isInstancedMesh){if(!part.boundingBox)part.computeBoundingBox();bounds.union(meshBounds.copy(part.boundingBox).applyMatrix4(part.matrixWorld));}
+      else if(part.isMesh&&part.visible){if(!part.geometry.boundingBox)part.geometry.computeBoundingBox();bounds.union(meshBounds.copy(part.geometry.boundingBox).applyMatrix4(part.matrixWorld));}
     });
     return bounds;
   }
   function buildCustomBuildings(v) {
-    v.customBuildings.clear(); // The catalog owns the shared geometry and materials.
-    v.facades = facades.slice();
+    v.customBuildings.clear(); // Catalog templates own shared geometry and materials.
+    v.facades=[];
     for (const block of v.map.blocks || []) {
-      const style = block.added && buildStyles.find(style => style.kind === block.kind);
-      if (!style) continue;
-      const model = copyBuilding(style, block, v.map.elev[block.y * W + block.x] * U * VZ);
+      const model=architecture.create(block);
+      model.position.set(block.x+(block.w-1)/2-CX,v.map.elev[block.y*W+block.x]*U*VZ,block.y+(block.d-1)/2-CZ);
       v.customBuildings.add(model);
-      const bounds = buildingMeshBounds(model);
-      if (!bounds.isEmpty()) v.facades.push({ left: bounds.min.x + CX, right: bounds.max.x + CX,
-        top: bounds.min.z + CZ, bottom: bounds.max.z + CZ });
+      v.facades.push({left:block.x-.5,right:block.x+block.w-.5,top:block.y-.5,bottom:block.y+block.d-.5});
     }
   }
 
   let treeIndex = 0;
   city.traverse(o => {
     for (let parent = o; parent; parent = parent.parent) if (finishedGroups.has(parent)) return;
-    if (o.isLineSegments && o.material?.isLineBasicMaterial) { o.material.color.set('#4e6a8c'); o.material.opacity = .38; return; }
+    if (o.isLineSegments && o.material?.isLineBasicMaterial) { o.material.color.set(artPalette.outline); o.material.opacity = .38; return; }
     if (!o.isMesh || !o.material?.isMeshStandardMaterial) return;
     const p = o.geometry?.parameters, isSphere = o.geometry?.type === 'SphereGeometry', white = o.material.color.getHexString() === 'ffffff';
     if (isSphere && white && p && p.radius >= .18 && !actors.some(a => inside(o, a))) { o.material = toon(foliage[treeIndex++ % foliage.length]); o.scale.multiplyScalar(1.18); return; }
@@ -203,11 +164,11 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       if (l.isHemisphereLight) {
         l.color.set(surface ? '#f5f9ff' : '#f6faff');
         l.groundColor.set(surface ? '#e0d9ce' : '#d8e2f0');
-        l.intensity = surface ? 1.72 : 1.65;
+        l.intensity = surface ? 1.25 : 1.65;
       }
       if (l.isDirectionalLight) {
         l.color.set(surface ? '#fff1d7' : '#fcfeff');
-        l.intensity = surface ? 1.78 : 1.82;
+        l.intensity = surface ? 1.15 : 1.82;
         l.position.set(surface ? -42 : -32, surface ? 46 : 65, surface ? 36 : 26);
         l.shadow.bias = -.0006;
         l.shadow.normalBias = .02;
@@ -349,7 +310,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   document.head.appendChild(style);
   const Skin = window.BluehavenSkin; Skin.installStyle();
   // Labels painted before the web fonts arrived are repainted once they load.
-  document.fonts?.ready?.then(() => scene.traverse(o => { const im = o.isSprite && o.material?.map?.image; if (im?._label) { UI.paintPlaceLabel(im, ...im._label); o.material.map.needsUpdate = true; } }));
+  document.fonts?.load?.('18px "Jersey 25"')?.then(() => scene.traverse(o => { const im = o.isSprite && o.material?.map?.image; if (im?._label) { UI.paintPlaceLabel(im, ...im._label); o.material.map.needsUpdate = true; } if(o.isSprite&&o.userData?.text)o.userData.text=null; }));
   const oldPanel = $('agentPanel'), panel = document.createElement('div'); panel.id = 'agentPanel'; panel.className = 'lab-panel'; oldPanel.replaceWith(panel);
   const buildPanel=document.createElement('aside');buildPanel.id='labBuildPanel';buildPanel.className='lab-panel lab-build';document.body.appendChild(buildPanel);
   buildPanel.setAttribute('aria-label','Build and city generation');
@@ -358,64 +319,86 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   buildPanel.innerHTML=`<div class="lab-heading"><h3>Build</h3><span class="lab-kicker">CITY STUDIO</span></div>
     <div class="lab-row"><b id="labName"></b></div><div class="lab-lin" id="labLin"></div>
     <h4>Town generator</h4><div class="lab-row"><label>Seed <input type="number" id="labSeed" value="12" min="0" style="width:64px"></label><button id="labGen">Generate</button><button id="labRand" title="Random seed">🎲</button></div>
-    <div class="lab-row"><button id="labOrig">Original town</button><button id="labEdit">Edit in 3D</button></div>
-    <h4>Participants</h4>
+    <div class="lab-row"><button id="labOrig">Reset</button><button id="labEdit">Edit</button></div>
+    <div class="lab-count-row lab-order-volume"><label>Orders / min</label><button id="fewerOrders" aria-label="Fewer orders">−</button><output id="orderRate">10</output><button id="moreOrders" aria-label="More orders">+</button></div>
+    <div data-edit-only><h4>Agent</h4>
     <div class="lab-counts">${participantTypes.map(([type, name]) => '<div class="lab-count-row"><label for="count-' + type + '">' + name + '</label>' +
       '<button type="button" data-count="' + type + '" data-delta="-1" aria-label="Fewer ' + name.toLowerCase() + '">−</button>' +
       '<input type="number" id="count-' + type + '" min="0" max="' + L.MAX_ACTOR_COUNT + '" step="1">' +
-      '<button type="button" data-count="' + type + '" data-delta="1" aria-label="More ' + name.toLowerCase() + '">+</button></div>').join('')}</div>
-    <div class="lab-row" data-draft-only><button id="bRun" class="primary-btn">Start simulation here</button> <button id="bUndo" disabled>Undo</button></div>
-    <div class="lab-row"><label>Order seed <input type="number" id="labOrderSeed" value="7" min="1" style="width:60px"></label></div>
-    <div class="lab-row"><label><input type="checkbox" id="labLearning" checked> Robots learn & avoid rats</label></div>
-    <div class="lab-section">  <section data-build-tools>
-    <div class="lab-surface-tools"><h4>Surface terrain</h4><div class="lab-tools" data-group="t"></div>
-    <details><summary>Grass and paving</summary><div class="lab-tools" data-group="g"></div></details>
-    <h4>Buildings</h4><div class="lab-tools" data-group="b"></div>
-    <div class="lab-building-options">
-      <div class="lab-model-cards" role="group" aria-label="Building models">${buildStyles.map(style =>
+      '<button type="button" data-count="' + type + '" data-delta="1" aria-label="More ' + name.toLowerCase() + '">+</button></div>').join('')}</div></div>
+    <div class="lab-row" data-draft-only><button id="bSave" class="primary-btn">Save</button></div>
+    <div class="lab-section" data-edit-only>  <section data-build-tools>
+    <div class="lab-surface-tools"><h4>Buildings</h4>
+      <div class="lab-model-cards" role="group" aria-label="Building models"><button type="button" id="placeCharger" aria-pressed="false"><span style="font-size:48px">⚡</span><span>Charging station</span></button>${buildStyles.map(style =>
         '<button type="button" data-model="' + style.kind + '" aria-pressed="false"><canvas aria-hidden="true" width="' + thumbWidth +
         '" height="' + thumbHeight + '"></canvas><span>' + style.label + '</span></button>').join('')}</div>
-      <p id="buildingHint" role="status" hidden></p>
+      <h4>Water</h4><div class="lab-tools" data-group="g"></div>
     </div>
-    <details><summary>Change an existing building’s use</summary><div class="lab-tools" data-group="convert"></div>
-    <p id="convertHint" role="status" hidden></p></details>
-    </div>
-    <div class="lab-under-tools"><h4>Underground terrain</h4><div class="lab-tools" data-group="u"></div></div>
-    <div class="lab-row"><label>Brush <select id="bBrush"><option value="0">1 cell</option><option value="1" selected>3 × 3</option><option value="2">5 × 5</option></select></label>
-</div>
-    <h4>Start from</h4>
-    <div class="lab-row"><button id="bOriginal">Original town</button><label>Seed <input type="number" id="bSeed" value="3" min="1" style="width:64px"></label><button id="bGen">Generate</button><button id="bRand" title="Random seed">🎲</button></div>
-    <div class="lab-row"><label>Relief (m) <input type="number" id="bRelief" value="8" min="0" max="16" style="width:52px"></label><label>Restaurants <input type="number" id="bRest" value="5" min="1" max="10" style="width:52px"></label></div>
-    <div class="lab-row"><button id="bExport">Export JSON</button><label style="cursor:pointer"><input type="file" id="bImport" accept=".json,application/json" hidden><span style="border:1.5px solid #c9d3e2;border-radius:8px;padding:5px 8px;background:#fff">Import JSON</span></label><button id="bEval">Quick evaluate</button></div>
-    <div id="bCheck"></div><div id="bEvalOut" style="font-size:12px"></div>
+    <div class="lab-under-tools"><h4>Underground</h4><div class="lab-tools" data-group="u"></div></div>
+    <p id="editStatus" role="status" hidden></p>
   </section>
 </div>`;
-  panel.classList.add('lab-memory');panel.setAttribute('aria-label','Memory maps');
-  panel.innerHTML=`<div class="lab-heading"><h3>Memory maps</h3><button id="labCollapse" aria-expanded="true" aria-label="Collapse memory panel">Hide ›</button></div>
-    <div class="lab-tabs" role="tablist"><button role="tab" data-tab="sim">Memory map</button><button role="tab" data-tab="compare">Compare</button></div>
+  panel.classList.add('lab-memory');panel.setAttribute('aria-label','Learning map');
+  panel.innerHTML=`<div class="lab-heading"><h3>Learning map</h3></div>
+    <div class="lab-tabs" role="tablist"><button role="tab" data-tab="sim">Learning map</button><button role="tab" data-tab="compare">Compare</button></div>
     <section data-pane="sim" aria-label="Live 2D memory heatmaps">
-      <article class="lab-heat-card" id="labDistances"><h4>Distances <small>REMAINING · METRES</small></h4>
+      <article class="lab-heat-card" id="labDistances"><h4>Distances </h4>
         <p style="font-size:11px;margin:4px 0">🟠 Euclidean &nbsp; 🔵 Planned route</p>
-        <div>🤖 <select id="distanceRobot" aria-label="Robot distance"></select><div id="distanceRobotValue" style="font-size:12px;margin:5px 0"></div></div>
-        <div>🐀 <select id="distanceRat" aria-label="Rat distance"></select><div id="distanceRatValue" style="font-size:12px;margin:5px 0"></div></div>
+        <select id="distanceAgent" aria-label="Agent distances"></select><div id="distanceAgentTarget"></div><div id="distanceAgentValue"></div>
       </article>
       <article class="lab-heat-card"><h4>Robot <small>MEMORY</small></h4><canvas id="labRobotHeat" width="192" height="228" role="img" aria-label="Robot memory heatmap"></canvas></article>
       <article class="lab-heat-card"><h4>Rat <small>MEMORY</small></h4><canvas id="labRatHeat" width="192" height="228" role="img" aria-label="Rat memory heatmap"></canvas></article>
-      <article class="lab-heat-card"><h4>Elevation <small>TERRAIN</small></h4><canvas id="labElevationHeat" width="192" height="228" role="img" aria-label="Elevation heatmap"></canvas></article>
     </section>
-  <section data-pane="compare" hidden><div class="compare-intro"><p>Fitness = success rate × 100 − average delivery time (seconds) ÷ 10.</p><div id="compareLive" class="compare-live" role="status"></div></div><article id="compare-best" class="compare-card"><h4>🏆 Best so far</h4><div class="compare-preview"><img alt="Static preview of the best environment" hidden><div class="compare-placeholder">Environment snapshot</div></div><div class="compare-score-row"><span class="compare-name">No record yet</span><strong class="compare-score">—</strong></div><div class="compare-state"></div><p class="compare-detail"></p><p class="compare-meta"></p><button disabled>Run again in main map</button></article><article id="compare-previous" class="compare-card"><h4>↶ Previous environment</h4><div class="compare-preview"><img alt="Static preview of the previous environment" hidden><div class="compare-placeholder">Environment snapshot</div></div><div class="compare-score-row"><span class="compare-name">No record yet</span><strong class="compare-score">—</strong></div><div class="compare-state"></div><p class="compare-detail"></p><p class="compare-meta"></p><button disabled>Run again in main map</button></article><p id="compareNote" class="compare-note"></p></section>
+  <section data-pane="compare" hidden><div class="compare-intro"><p>Fitness = success rate × 100 − average delivery time (seconds) ÷ 10.</p><div id="compareLive" class="compare-live" role="status"></div></div><article id="compare-best" class="compare-card"><h4>🏆 Best so far</h4><div class="compare-preview"><img alt="Static preview of the best environment" hidden><div class="compare-placeholder">Environment snapshot</div></div><div class="compare-score-row"><span class="compare-name">No record yet</span><strong class="compare-score">—</strong></div><button disabled>Run again in main map</button></article><article id="compare-previous" class="compare-card"><h4>↶ Previous environment</h4><div class="compare-preview"><img alt="Static preview of the previous environment" hidden><div class="compare-placeholder">Environment snapshot</div></div><div class="compare-score-row"><span class="compare-name">No record yet</span><strong class="compare-score">—</strong></div><button disabled>Run again in main map</button></article><p id="compareNote" class="compare-note"></p></section>
 `;
   const performancePanel=document.createElement('section');performancePanel.id='labPerformance';performancePanel.className='lab-performance';performancePanel.setAttribute('aria-label','Performance');
-  performancePanel.innerHTML=`<div class="lab-performance-heading"><span class="lab-kicker">PERFORMANCE</span><details><summary>Orders & status</summary><div class="lab-order-popover"><div id="labOrders" class="lab-orders"></div><p id="labFoot"></p></div></details></div>
+  performancePanel.innerHTML=`<div class="lab-performance-heading"><span class="lab-kicker">PERFORMANCE</span><details><summary>Orders & status</summary><div class="lab-order-popover"><div id="labOrders" class="lab-orders"></div></div></details></div>
     <div class="lab-metric-row" role="group" aria-label="Robot performance"><span class="lab-agent-icon" role="img" aria-label="Robot">🤖</span><div><small>Delivered</small><strong id="mDelivered">0</strong></div><div><small>Stolen</small><strong id="mStolen">0</strong></div><div><small>Timed out</small><strong id="mTimeout">0</strong></div><div><small>Success</small><strong id="mSr">—</strong></div><div><small>Avg delivery</small><strong id="mAv">—</strong></div></div>
     <div class="lab-metric-row" role="group" aria-label="Rat performance"><span class="lab-agent-icon" role="img" aria-label="Rat">🐀</span><div><small>Holes dug</small><strong id="mDug">0</strong></div><div><small>Meals stolen</small><strong id="mThefts">0</strong></div></div>
     <div class="lab-metric-row" role="group" aria-label="Pedestrian performance"><span class="lab-agent-icon" role="img" aria-label="Pedestrian">🚶</span><div><small>Rats shooed</small><strong id="mShoos">0</strong></div><div><small>Holes filled</small><strong id="mPlugged">0</strong></div></div>`;
   performancePanel.innerHTML=Skin.PERF_HTML;Skin.enhanceBuild(buildPanel);
-  const rightRail=document.createElement('div');rightRail.id='labRightRail';rightRail.className='lab-right-rail';rightRail.setAttribute('aria-label','Performance and memory maps');rightRail.append(performancePanel,panel);document.body.appendChild(rightRail);
+  const rightRail=document.createElement('div');rightRail.id='labRightRail';rightRail.className='lab-right-rail';rightRail.setAttribute('aria-label','Performance and learning map');rightRail.append(performancePanel,panel);document.body.appendChild(rightRail);
+  const ordersPanel=document.createElement('aside');ordersPanel.id='labOrdersPanel';ordersPanel.className='lab-panel lab-orders-panel';ordersPanel.setAttribute('aria-label','Orders');
+  ordersPanel.innerHTML='<div class="lab-heading"><h3>Orders</h3></div><div class="lab-panel-scroll"><div id="labOrders" class="lab-orders"></div></div>';
+  document.body.appendChild(ordersPanel);
+  for(const container of [buildPanel,panel]){
+    const heading=container.querySelector('.lab-heading'),body=document.createElement('div');body.className='lab-panel-scroll';
+    const actions=container.querySelector('[data-draft-only]');
+    for(const child of [...container.children])if(child!==heading&&child!==actions)body.appendChild(child);
+    container.appendChild(body);if(actions){actions.classList.add('lab-build-actions');container.appendChild(actions);}
+  }
+  const perfBody=document.createElement('div');perfBody.className='lab-perf-body';
+  for(const child of [...performancePanel.children])if(!child.classList.contains('lab-performance-heading'))perfBody.appendChild(child);
+  performancePanel.appendChild(perfBody);
+  const dockPanels=[{el:buildPanel,side:'left',name:'Build'},{el:performancePanel,side:'right',name:'Performance'},{el:panel,side:'right',name:'Learning map'}];
+  for(const dock of dockPanels){
+    dock.button=document.createElement('button');dock.button.className='lab-dock-arrow';dock.button.type='button';dock.button.dataset.panel=dock.el.id;dock.button.setAttribute('aria-controls',dock.el.id);document.body.appendChild(dock.button);
+    dock.button.onclick=()=>{
+      dock.closed=!dock.closed;dock.el.classList.toggle('lab-side-hidden',dock.closed);
+      dock.el.inert=!!dock.closed;dock.el.setAttribute('aria-hidden',String(!!dock.closed));
+      document.body.classList.toggle('lab-build-hidden',!!dockPanels[0].closed);syncDockButtons();
+    };
+  }
+  function syncDockButtons(){
+    const width=window.innerWidth||document.documentElement.clientWidth||1280,height=window.innerHeight||900;
+    for(const dock of dockPanels){
+      if(dock.closed){dock.el.style.transform='none';dock.el.style.visibility='hidden';}
+      else{dock.el.style.transform='none';dock.el.style.visibility='';}
+      const rect=dock.el.getBoundingClientRect();
+      const shift=dock.side==='left'?-rect.right-18:width-rect.left+18;
+      if(dock.closed)dock.el.style.transform='translateX('+shift+'px)';
+      let top=Math.max(16,Math.min(height-48,rect.top+rect.height/2-17));
+      const left=dock.closed?(dock.side==='left'?4:width-26):(dock.side==='left'?rect.right-2:rect.left-22);
+      dock.button.style.left=Math.max(4,Math.min(width-26,left))+'px';dock.button.style.top=top+'px';
+      dock.button.textContent=dock.side==='left'?(dock.closed?'›':'‹'):(dock.closed?'‹':'›');
+      dock.button.setAttribute('aria-expanded',String(!dock.closed));dock.button.setAttribute('aria-label',(dock.closed?'Show ':'Hide ')+dock.name);dock.button.title=(dock.closed?'Show ':'Hide ')+dock.name;
+    }
+  }
+  window.addEventListener?.('resize',syncDockButtons);
   const eventPanel=document.createElement('ol');eventPanel.id='labToasts';eventPanel.className='lab-toasts';eventPanel.setAttribute('aria-label','Recent events');eventPanel.setAttribute('aria-live','polite');eventPanel.setAttribute('aria-relevant','additions');
   const host=$('map');host.style.position='relative';host.appendChild(eventPanel);const mapControls=document.createElement('div');mapControls.className='lab-map-controls';
   mapControls.innerHTML=`<div class="seg" id="labView" role="group" aria-label="Map level"><button data-v="surface">Surface</button><button data-v="under">Underground</button></div>
-    <label>3D heatmap<select id="labLayer" aria-label="3D heatmap"><option value="surface">None · Terrain & town</option><option value="robotMap">Robot</option><option value="ratMap">Rat</option><option value="elev">Elevation</option></select></label>`;host.appendChild(mapControls);
+    <label>Learning map<select id="labLayer" aria-label="Learning map"><option value="surface">None · Town</option><option value="robotMap">Robot</option><option value="ratMap">Rat</option></select></label>`;host.appendChild(mapControls);
   // The town captures pointers for orbit/picking. Embedded controls must own their gestures,
   // otherwise pointer capture retargets button clicks to the map before onclick can run.
   for(const type of ['pointerdown','pointermove','pointerup','pointercancel','click','dblclick','wheel','keydown','keyup']){
@@ -426,7 +409,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   /* ================= static town parts that follow the terrain ================= */
   const labRoot = new T.Group(); city.add(labRoot);
   const neutral = color => new T.MeshLambertMaterial({ color });
-  const mats = { stone: neutral('#f7faff'), deck: neutral(milkyWhite), rail: blueTrim, found: neutral('#edf1fa'), water: new T.MeshLambertMaterial({ color: '#a7c1ec', transparent: true, opacity: .72, depthWrite: false }) };
+  const mats = { stone: neutral('#f7faff'), deck: neutral(milkyWhite), rail: blueTrim, found: neutral('#edf1fa'), water: Art.waterMaterial(T) };
   function tbox(parent, material, w, h, d, x, top, y) { const m = new T.Mesh(new T.BoxGeometry(w, h, d), material); m.position.set(x - CX, top - h / 2, y - CZ); m.receiveShadow = m.castShadow = true; parent.add(m); }
   function rails(piece, tile, terrain) {
     const { x, y } = tile;
@@ -468,23 +451,27 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     disposeTree(river);
     river.clear();
     const terrain = v.crossings = BluehavenTerrain.createFromMap(map, R.cellSize);
-    for (const tile of terrain.cells.values()) {
-      const {x, y, kind} = tile;
-      if (kind === 'stairs') {
-        const d = 1 / terrain.stepsPerCell;
-        for (let s = 0; s < terrain.stepsPerCell; s++) {
-          const z = y - .5 + d * (s + .5), top = terrain.elevation({x, y: z}, tile);
-          tbox(river, mats.stone, 1, top + .282, d, x, top - .018, z);
-          tbox(river, mats.deck, 1, .018, d, x, top, z);
-        }
-      } else {
-        const top = terrain.elevation(tile);
-        arch(river, tile, top);
-        tbox(river, mats.deck, 1, .12, 1, x, top, y);
-      }
-      rails(river, tile, terrain);
+    const surfaces=[];
+    const addBridge=(x,y,w,length,axis,peak)=>{
+      const model=architecture.create({name:'Wooden bridge',role:'bridge',kind:'bridge',w,d:length,deckHeight:peak});
+      if(axis==='x')model.rotation.y=Math.PI/2;model.position.set(x-CX,0,y-CZ);river.add(model);surfaces.push({x,y,w,length,axis,peak});
+    };
+    const custom=new Set((map.customBridges||[]).flatMap(bridge=>bridge.cells)),groups=new Map();
+    for(const tile of terrain.cells.values())if(tile.kind==='bridge'&&!custom.has(tile.y*W+tile.x)){
+      if(!groups.has(tile.crossing))groups.set(tile.crossing,[]);groups.get(tile.crossing).push(tile);
     }
-
+    for(const [crossing,tiles] of groups){const xs=tiles.map(t=>t.x);addBridge((Math.min(...xs)+Math.max(...xs))/2,crossing.row,Math.max(...xs)-Math.min(...xs)+1,3,'y',crossing.height);}
+    for(const bridge of map.customBridges||[]){
+      const x=bridge.cells.reduce((sum,i)=>sum+i%W,0)/bridge.cells.length,y=bridge.cells.reduce((sum,i)=>sum+Math.floor(i/W),0)/bridge.cells.length;
+      addBridge(x,y,1,bridge.cells.length+1,bridge.axis,Math.max(...bridge.cells.map(i=>map.elev[i]*U)));
+    }
+    v.bridgeSurfaces=surfaces;
+    const oldElevation=terrain.elevation;
+    terrain.elevation=(point,tile)=>{
+      const span=surfaces.find(b=>Math.abs((b.axis==='x'?point.y:point.x)-(b.axis==='x'?b.y:b.x))<=b.w/2&&Math.abs((b.axis==='x'?point.x:point.y)-(b.axis==='x'?b.x:b.y))<=b.length/2);
+      if(!span)return oldElevation(point,tile);
+      const z=(span.axis==='x'?point.x-span.x:point.y-span.y);return .035+(span.peak-.035)*Math.sin(Math.PI*(z/span.length+.5));
+    };
     // Extend the water slightly into its sloping banks and let the terrain cut the shoreline.
     const wet = (x, y) => {
       if (x < 0 || x >= W || y < 0 || y >= H) return false;
@@ -656,7 +643,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const map = v?.map, lab = !!v;
     if (lab !== legacyHidden) { legacyHidden = lab; for (const t of tiles) t.visible = !lab; for (const s of sites) s.visible = !lab; for (const s of sheets) s.visible = !lab; for (const tree of legacyTrees) tree.visible = !lab; }
     const key = map ? map._key : null; if (key === liftedFor) return; liftedFor = key;
-    for (const b of buildings) { const blk = map?.blocks?.find(k => k.name === b.userData.name); b.position.y = b.userData.baseY + (blk ? map.elev[blk.y * W + blk.x] * U * VZ : 0); }
+    for (const b of buildings) { b.visible=!lab; const blk = map?.blocks?.find(k => k.name === b.userData.name); b.position.y = b.userData.baseY + (blk ? map.elev[blk.y * W + blk.x] * U * VZ : 0); }
     for (const o of liftables) {
       if (riverProps.has(o)) {
         const site = v ? v.propSites.get(o) : riverProps.get(o);
@@ -671,7 +658,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   }
 
   /* ================= per-town visual layer ================= */
-  const CLASS = { road: '#ffffff', grass: '#bce5d3', grassHigh: '#d1efdf', pad: '#ffffff', bed: '#89a8d4', slope: '#aabfcc' };
+  const CLASS = { road: artPalette.paving, grass: artPalette.green, grassHigh: artPalette.greenLight, pad: artPalette.paving, bed: artPalette.waterDark, slope: '#aabfcc' };
   const UNDER = { soil: ['#cfaf8b', 0, -1], rock: ['#9fadc7', .14, -1], tunnel: ['#89664e', -.24, -1], nest: ['#d89d73', -.3, -1], water: ['#71b2ce', -.36, -1] };
   const col = new T.Color(), col2 = new T.Color(), dummy = new T.Object3D();
   const templates = { robot: [bot], rat: [rat], person: pedGroups };
@@ -679,13 +666,35 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   function sprite(w, h, sw, sh) { const c = document.createElement('canvas'); c.width = w; c.height = h; const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; const s = new T.Sprite(new T.SpriteMaterial({ map: tx, depthTest: false })); s.scale.set(sw, sh, 1); s.renderOrder = 20; s.userData = { canvas: c, texture: tx }; return s; }
   function tagText(s, text, color) { if (s.userData.text === text) return; s.userData.text = text; const c = s.userData.canvas, ctx = c.getContext('2d'); ctx.clearRect(0, 0, c.width, c.height); ctx.fillStyle = '#ffffffef'; ctx.beginPath(); ctx.roundRect(4, 4, c.width - 8, c.height - 8, 24); ctx.fill(); ctx.fillStyle = color; ctx.font = '600 ' + Math.round(c.height * .3) + 'px system-ui, Apple Color Emoji'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, c.width / 2, c.height / 2 + 2, c.width - 24); s.userData.texture.needsUpdate = true; }
   function robotSpeech(agent, sim) {
-    let destination = (agent.carrying ? agent.order?.house : agent.order?.restaurant)?.name;
-    const goal = agent.navigation?.goal;
-    if (!agent.order && goal && (goal.x !== agent.x || goal.y !== agent.y)) {
-      destination = sim.restaurants.find(restaurant => restaurant.door === sim.idx(goal.x, goal.y))?.name;
+    let destination=agent.carrying?(agent.order?.house?.block&&architecture.category(agent.order.house.block)==='office'?'Office':'Home'):agent.order?'Pickup':null;
+    const goal=agent.navigation?.goal;
+    if(!agent.order&&goal&&(goal.x!==agent.x||goal.y!==agent.y))destination='Pickup';
+    const name=UI.agentDisplayName(agent.id);return destination?name+' → '+destination:name;
+  }
+  function intentLabel(a,m) {
+    if(!m)return 'No active target';
+    let purpose=a.type==='robot'?(a.state==='toCharge'||a.state==='charging'?'Recharge':a.carrying?'Deliver order':'Pick up meal'):a.type==='person'?(a.state==='chase'?'Chase rat':a.state==='toHole'?'Fill hole':'Walking'):
+      ({toHole:'Find tunnel',toDig:'Dig hole',return:'Return home',flee:'Escape',nest:'Return home',home:'Return home',forage:'Find food'}[a.state]||'Exploring');
+    return purpose+' · '+Math.round(m.goal.x)+','+Math.round(m.goal.y)+(m.goal.layer==='under'?' · Underground':'');
+  }
+  function placeIntent(m,a,sim,camera,viewportHeight) {
+    const metric=sim.distanceMetrics(a),lines=[UI.agentDisplayName(a.id)+' · '+intentLabel(a,metric),
+      'Euclidean '+(metric?metric.straight.toFixed(1)+' m':'—'),
+      'Route '+(metric?(metric.route==null?'No route':metric.route.toFixed(1)+' m'):'—')];
+    if(a.type==='robot')lines.push((a.state==='charging'?'Charging':'Battery')+' '+Math.round(a.energy??100)+'%');
+    const s=m.intent,key=lines.join('|');
+    if(s.userData.text!==key){
+      s.userData.text=key;const c=s.userData.canvas,ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);
+      ctx.fillStyle=artPalette.outline;ctx.fillRect(4,0,c.width-8,c.height);ctx.fillRect(0,4,c.width,c.height-8);
+      ctx.fillStyle=artPalette.cream;ctx.fillRect(5,5,c.width-10,c.height-10);ctx.fillStyle=artPalette.water;ctx.fillRect(5,5,c.width-10,25);
+      ctx.font='18px "Jersey 25", monospace';ctx.textAlign='left';ctx.textBaseline='middle';
+      lines.forEach((line,i)=>{ctx.fillStyle=i===1?'#b16a20':i===2?'#4778cf':artPalette.outline;ctx.fillText(line,12,17+i*23,c.width-24);});
+      if(a.type==='robot'){ctx.fillStyle=artPalette.outline;ctx.fillRect(12,100,296,10);ctx.fillStyle=artPalette.green;ctx.fillRect(14,102,292*(a.energy??100)/100,6);}
+      s.userData.texture.needsUpdate=true;
     }
-    const name = UI.agentDisplayName(agent.id);
-    return destination ? name + ' → ' + destination : name;
+    const px=viewportHeight/(camera.top-camera.bottom),height=110/px;
+    s.scale.set(height*320/120,height,1);s.center.set(.5,0);
+    s.position.copy(m.display).addScaledVector(new T.Vector3().setFromMatrixColumn(camera.matrixWorld,1),(a.type==='rat'?.8:1.4)*m.displayScale);
   }
   const speechLines = {
     '👀 RAT!': 'A rat!', '🕳 HOLE!': 'A hole!', '🧱 PLUG': 'I’ll plug it.',
@@ -700,7 +709,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const { canvas, texture } = s.userData, ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const robot = type === 'robot', edge = 6;
-    ctx.font = '700 12px ui-monospace, SFMono-Regular, Consolas, monospace';
+    ctx.font = '16px \"Jersey 25\", monospace';
     const textWidth = Math.min(Math.ceil(ctx.measureText(text).width), canvas.width - 2 * (edge + 6));
     const width = textWidth + 12;
     const left = side > 0 ? edge : canvas.width - width - edge, right = left + width;
@@ -728,6 +737,10 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, left + width / 2, 18, textWidth);
+    if(text.startsWith('Charging ')){
+      const charge=parseInt(text.slice(9))||0;ctx.fillStyle=artPalette.outline;ctx.fillRect(left+5,26,width-10,4);
+      ctx.fillStyle=artPalette.green;ctx.fillRect(left+6,27,(width-12)*charge/100,2);
+    }
     texture.needsUpdate = true;
   }
   function placeSpeech(m, agent, message, camera, viewportHeight, slots) {
@@ -774,8 +787,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   function disposeSprite(s) { s.material.map.dispose(); s.material.dispose(); }
   function disposeTree(o) { o.traverse(c => { if (c.isSprite) disposeSprite(c); else if (c.geometry && !c.userData.shared) c.geometry.dispose(); }); }
 
-  const apronMat = Skin.apronMaterial(T);
-  const terrainMat = new T.MeshLambertMaterial({ vertexColors: true }), skirtMat = neutral('#dce4f2'), overlayMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const skirtMat = new T.MeshBasicMaterial({color:artPalette.soil}), overlayMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   // Shape the rock faces in the render passes without moving the simulation grid.
   function withRockRelief(vertexShader, shadeNormals = false) {
     vertexShader = vertexShader
@@ -931,6 +943,32 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const sl = cellSlope(map, i); if (sl > R.robot.maxSlope) out.lerp(col2.set(CLASS.slope), .65); else if (sl > .1) out.lerp(col2.set(CLASS.slope), .25);
     return out;
   }
+  const groundDetailMaterial=new T.MeshBasicMaterial({vertexColors:true}),pixelShadowMaterial=new T.MeshBasicMaterial({color:artPalette.outline,transparent:true,opacity:.12,depthWrite:false});
+  function buildGroundDetails(v){
+    if(v.groundDetails){disposeTree(v.groundDetails);v.surface.remove(v.groundDetails);}
+    const detail=new T.Group(),cube=new T.BoxGeometry(1,1,1),positions=[],colors=[];
+    const add=(x,y,z,w,h,d,color)=>{
+      const c=new T.Color(color),p=cube.attributes.position,n=cube.attributes.normal;
+      for(let k=0;k<cube.index.count;k++){const i=cube.index.getX(k),shade=.86+.14*Math.max(0,n.getY(i));positions.push(p.getX(i)*w+x,p.getY(i)*h+y,p.getZ(i)*d+z);colors.push(c.r*shade,c.g*shade,c.b*shade);}
+    };
+    const map=v.map,wet=i=>['water','bridge'].includes(map.surface[i]);
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const i=y*W+x;
+      if(!wet(i))for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+        const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H||!wet(yy*W+xx))continue;
+        for(let k=0;k<4;k++)add(x-CX+dx*.45+(dy?(k-1.5)*.25:0),-.07,y-CZ+dy*.45+(dx?(k-1.5)*.25:0),dx?.15:.235,.22,dy?.15:.235,k%2?'#c8d4c9':'#b6c8bf');
+      }
+      if(map.surface[i]==='grass'){
+        if(x===0||x===W-1)for(let k=0;k<4;k++)add(x-CX+(x===0?-.48:.48),-.13,y-CZ+(k-1.5)*.25,.13,.29,.24,artPalette.soil);
+        if(y===0||y===H-1)for(let k=0;k<4;k++)add(x-CX+(k-1.5)*.25,-.13,y-CZ+(y===0?-.48:.48),.24,.29,.13,artPalette.soil);
+      }
+    }
+    cube.dispose();const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));geometry.computeVertexNormals();
+    const mesh=new T.Mesh(geometry,groundDetailMaterial),edge=Art.outline(T,geometry);edge.userData.shared=false;detail.add(mesh,edge);
+    const blocks=map.blocks||[],shadows=new T.InstancedMesh(new T.PlaneGeometry(1,1),pixelShadowMaterial,Math.max(1,blocks.length)),pose=new T.Object3D();shadows.count=blocks.length;
+    blocks.forEach((b,i)=>{pose.position.set(b.x+(b.w-1)/2-CX+.15,.009,b.y+(b.d-1)/2-CZ-.1);pose.rotation.x=-Math.PI/2;pose.scale.set(b.w*.84,b.d*.84,1);pose.updateMatrix();shadows.setMatrixAt(i,pose.matrix);});detail.add(shadows);
+    v.groundDetails=detail;v.surface.add(detail);
+  }
   function buildTerrain(v) {
     const m = v.map, nx = W * SUB + 1, ny = H * SUB + 1, pos = new Float32Array(nx * ny * 3), colr = new Float32Array(nx * ny * 3), idx = [];
     const maxE = Math.max(1, ...m.elev.filter((e, i) => m.surface[i] === 'road' || m.surface[i] === 'grass'));
@@ -962,12 +1000,12 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1; idx.push(a, c, b, b, c, d); }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('color', new T.BufferAttribute(colr, 3)); g.setIndex(idx); g.computeVertexNormals();
     if (v.apron) { v.surface.remove(v.apron, v.context); v.under.remove(v.contextUnder); v.apron.geometry.dispose(); v.context.userData.dispose(); v.contextUnder.userData.dispose(); }
-    if (v.terrain) { v.surface.remove(v.terrain, v.overlay, v.skirt); v.terrain.geometry.dispose(); v.overlay.geometry.dispose(); v.skirt.geometry.dispose(); }
-    v.terrain = new T.Mesh(g, terrainMat); v.terrain.receiveShadow = true; v.terrain.castShadow = true; v.surface.add(v.terrain);
+    if (v.terrain) { v.surface.remove(v.terrain, v.overlay, v.skirt); v.terrain.geometry.dispose(); v.terrain.material.userData.surfaceTexture?.dispose();v.terrain.material.dispose(); v.overlay.geometry.dispose(); v.skirt.geometry.dispose(); }
+    v.terrain = new T.Mesh(g, Art.pixelSurfaceMaterial(T,m)); v.terrain.receiveShadow = false; v.terrain.castShadow = false; v.surface.add(v.terrain);
     const og = new T.BufferGeometry(); og.setAttribute('position', g.getAttribute('position')); og.setIndex(g.getIndex()); og.setAttribute('color', new T.BufferAttribute(new Float32Array(nx * ny * 4), 4));
     v.overlay = new T.Mesh(og, overlayMat); v.overlay.renderOrder = 4; v.overlay.visible = false; v.surface.add(v.overlay);
     // diorama skirt: the model base along the edge of the town
-    const sp = [], base = -1.1;
+    const sp = [], base = -.38;
     const edge = (x, y) => {
       const i = Math.round((x + .5) * SUB), j = Math.round((y + .5) * SUB);
       return [x - CX, pos[(j * nx + i) * 3 + 1], y - CZ];
@@ -975,22 +1013,23 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const ring = []; for (let i = 0; i < nx; i++) ring.push([-.5 + i / SUB, -.5]); for (let j = 1; j < ny; j++) ring.push([W - .5, -.5 + j / SUB]); for (let i = nx - 2; i >= 0; i--) ring.push([-.5 + i / SUB, H - .5]); for (let j = ny - 2; j > 0; j--) ring.push([-.5, -.5 + j / SUB]); ring.push(ring[0]);
     for (let k = 0; k < ring.length - 1; k++) { const p = edge(...ring[k]), q = edge(...ring[k + 1]); sp.push(...p, ...q, q[0], base, q[2], ...p, q[0], base, q[2], p[0], base, p[2]); }
     const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.BufferAttribute(new Float32Array(sp), 3)); sg.computeVertexNormals();
-    v.skirt = new T.Mesh(sg, skirtMat); v.skirt.material.side = T.DoubleSide; v.surface.add(v.skirt); v.skirt.visible = false;
-    // No block base: the ground eases down past the edge and dissolves into a line drawing of the city beyond.
-    v.apron = Skin.buildApron(T, g, { W, H, SUB, CX, CZ, margin: 7, material: apronMat }); v.context = Skin.buildContext(T, m, { W, H, CX, CZ }); v.surface.add(v.apron, v.context);
-    v.contextUnder = Skin.buildContext(T, m, { W, H, CX, CZ }); v.contextUnder.position.y = -1.2; v.under.add(v.contextUnder); // the city above, traced faintly around the underground slab
+    v.skirt = new T.Mesh(sg, skirtMat); v.skirt.material.side = T.DoubleSide; v.surface.add(v.skirt); v.skirt.visible = true;
+    // A crisp diorama edge replaces the misty apron and background construction drawing.
+    v.apron=null;v.context=null;v.contextUnder=null;buildGroundDetails(v);
   }
-  const plantingMaterial = frostedGlass(new T.Color('#ffffff'), .67);
-  plantingMaterial.emissiveIntensity = .03;
-  const plantShapes = {
-    round: new T.SphereGeometry(.5, 12, 8),
-    stem: new T.CylinderGeometry(.35, .5, 1, 8),
-    taper: new T.ConeGeometry(.5, 1, 12),
-  };
-  for (const geometry of Object.values(plantShapes)) {
-    const positions = geometry.getAttribute('position');
-    const heights = Float32Array.from({ length: positions.count }, (_, i) => positions.getY(i) + .5);
-    geometry.setAttribute('glassHeight', new T.BufferAttribute(heights, 1));
+  const plantingMaterial = new T.MeshBasicMaterial({vertexColors:true});
+  function voxelCrown(){
+    const cube=new T.BoxGeometry(1,1,1),positions=[],normals=[];
+    for(let y=-1;y<=1;y++)for(let x=-1;x<=1;x++)for(let z=-1;z<=1;z++)if(x*x+y*y+z*z<=2){
+      for(let k=0;k<cube.index.count;k++){const i=cube.index.getX(k);positions.push((cube.attributes.position.getX(i)+x)*.34,(cube.attributes.position.getY(i)+y)*.29,(cube.attributes.position.getZ(i)+z)*.34);normals.push(cube.attributes.normal.getX(i),cube.attributes.normal.getY(i),cube.attributes.normal.getZ(i));}
+    }
+    cube.dispose();const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));geo.setAttribute('normal',new T.Float32BufferAttribute(normals,3));return geo;
+  }
+  const plantShapes={round:voxelCrown(),stem:new T.BoxGeometry(.5,1,.5),taper:new T.ConeGeometry(.5,1,4)};
+  const plantingOutlineMaterial=new T.MeshBasicMaterial({color:artPalette.outline,side:T.BackSide});
+  for(const geometry of Object.values(plantShapes)){
+    const normal=geometry.attributes.normal,colors=[];
+    for(let i=0;i<normal.count;i++){const shade=.83+.17*Math.max(0,normal.getY(i));colors.push(shade,shade,shade);}geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   }
   const treeSites = [
     [0, 5], [0, 11], [0, 16], [0, 25], [0, 31], [31, 4], [31, 10], [31, 16], [31, 24], [31, 30],
@@ -998,13 +1037,8 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     [18.05, 22.2], [18.96, 24.48], [19.06, 26.05], [29, 26],
     [8, 33], [8.1, 35.7], [11.8, 35.85], [13.8, 33.35], [16.85, 35.6], [20.1, 33.15], [23.7, 35.3],
   ];
-  const flowerPalettes = [
-    ['#df88a6', '#f0aeba', '#f6bf9e'],
-    ['#ab93d7', '#c2ade6', '#e5bddb'],
-    ['#81b0e2', '#abc9ec', '#e8d3a0'],
-    ['#eeb577', '#f2d294', '#f7e4b4'],
-  ];
-  const foliageColors = ['#63aa8a', '#96bc75', '#65a89a', '#a0c79c'];
+  const flowerPalettes=[[artPalette.green,artPalette.greenLight,artPalette.greenDark]];
+  const foliageColors=[artPalette.green,artPalette.greenDark,artPalette.greenLight];
   function buildPlanting(v) {
     for (const batch of v.planting.children) batch.dispose();
     v.planting.clear();
@@ -1068,39 +1102,40 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
         const px = x + Math.cos(angle) * radius, py = y + Math.sin(angle) * radius;
         const base = ground(px, py), h = .20 + variation(i, k + 6) * .18;
         const size = .115 + variation(i, k + 25) * .055;
-        plant('stem', '#6a9e79', px, py, base + h / 2, .032, h, .032);
+        plant('stem', artPalette.greenDark, px, py, base + h / 2, .032, h, .032);
         plant('round', leaves, px - Math.cos(angle) * .055, py - Math.sin(angle) * .055, base + h * .46, .15, .075, .115);
         for (let p = 0; p < 3; p++) {
           const petalAngle = angle + p * Math.PI * 2 / 3;
           const fx = px + Math.cos(petalAngle) * size * .39, fy = py + Math.sin(petalAngle) * size * .39;
           plant('round', colors[(k + i) % colors.length], fx, fy, base + h, size, size * .75, size);
         }
-        plant('round', '#ffe7aa', px, py, base + h + size * .31, size * .42, size * .36, size * .42);
+        plant('round', '#fff3df', px, py, base + h + size * .31, size * .42, size * .36, size * .42);
       }
     }
     trees.forEach(([x, y], i) => {
       const base = ground(x, y), leaf = foliageColors[i % foliageColors.length];
       const size = .89 + (i % 3) * .12;
-      plant('stem', '#8a9e8c', x, y, base + .29 * size, .09, .61 * size, .09);
+      plant('stem', artPalette.woodDark, x, y, base + .29 * size, .09, .61 * size, .09);
       if (i % 2 === 0) {
         plant('taper', leaf, x, y, base + .63 * size, .69, .7 * size, .69);
-        plant('taper', '#9bc8ac', x, y, base + .88 * size, .44, .62 * size, .44);
+        plant('taper', artPalette.greenLight, x, y, base + .88 * size, .44, .62 * size, .44);
       } else {
         plant('round', leaf, x, y, base + .68 * size, .76, .74 * size, .74);
-        plant('round', '#a9cfae', x - .16, y + .06, base + .77 * size, .42, .46 * size, .42);
+        plant('round', artPalette.greenLight, x - .16, y + .06, base + .77 * size, .42, .46 * size, .42);
       }
     });
     for (const [shape, plants] of batches) {
-      const batch = new T.InstancedMesh(plantShapes[shape], plantingMaterial, plants.length);
-      batch.castShadow = batch.receiveShadow = true;
+      const batch = new T.InstancedMesh(plantShapes[shape], plantingMaterial, plants.length),shell=new T.InstancedMesh(plantShapes[shape],plantingOutlineMaterial,plants.length);
+      batch.castShadow = batch.receiveShadow = false;
       plants.forEach(({color, x, y, h, w, tall, d}, i) => {
         dummy.position.set(x - CX, h, y - CZ);
         dummy.scale.set(w, tall, d);
         dummy.updateMatrix();
         batch.setMatrixAt(i, dummy.matrix);
         batch.setColorAt(i, col.set(color));
+        dummy.scale.multiplyScalar(1.055);dummy.updateMatrix();shell.setMatrixAt(i,dummy.matrix);
       });
-      v.planting.add(batch);
+      v.planting.add(shell,batch);
     }
   }
   function buildFoundations(v) {
@@ -1137,16 +1172,12 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     }
   }
   function buildSigns(v) {
-    v.restaurantNames = new Set(v.sim.restaurants.map(restaurant => restaurant.name));
-    for (const s of v.signs) { s.parent.remove(s); disposeSprite(s); } v.signs = [];
-    for (const r of v.sim.restaurants) {
-      const blk = r.block; if (!blk) continue; const z = v.map.elev[blk.y * W + blk.x] * U * VZ, cx = blk.x + (blk.w - 1) / 2 - CX, cz = blk.y + (blk.d - 1) / 2 - CZ;
-      const s = sprite(512, 112, 3.6, .79); signText(s, r.name.toUpperCase()); s.position.set(cx, z + (blk.height || 2) + (blk.kind === 'clock' ? 3.2 : blk.kind === 'church' ? 2.4 : 1.25), cz); v.signGroup.add(s); v.signs.push(s);
-      const n = sprite(512, 112, 3.2, .7); signText(n, 'NEST · ' + r.name.toUpperCase()); n.position.set(cx, .9, cz); v.nestSigns.add(n); v.signs.push(n);
-    }
+    // Building names are internal identifiers only; the map displays live order cards.
+    for(const s of v.signs){s.parent.remove(s);disposeSprite(s);}v.signs=[];
   }
   function buildModels(v) {
-    for (const [, m] of v.models) { v.agents.remove(m.model, m.bubble);
+    for (const [, m] of v.models) { v.agents.remove(m.model, m.bubble, m.intent);
+      if(m.intent)disposeSprite(m.intent);
       disposeSprite(m.bubble);
       if (m.name) { v.agents.remove(m.name); disposeSprite(m.name); }
       m.pixels?.material.dispose(); }
@@ -1163,9 +1194,11 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       bubble.material.toneMapped = false;
       bubble.userData.texture.minFilter = bubble.userData.texture.magFilter = T.NearestFilter;
       bubble.userData.texture.generateMipmaps = false;
-      v.agents.add(model, bubble);
+      const intent=sprite(320,120,4,1.5);intent.material.toneMapped=false;intent.renderOrder=110;
+      intent.userData.texture.minFilter=intent.userData.texture.magFilter=T.NearestFilter;intent.userData.texture.generateMipmaps=false;
+      v.agents.add(model, bubble,intent);
       if (name) v.agents.add(name);
-      const mesh = { model, name, bubble, pixels, legs: [], display: new T.Vector3(), displayScale: 1,
+      const mesh = { model, name, bubble, intent, pixels, legs: [], display: new T.Vector3(), displayScale: 1,
         pixelScale: pixels?.scale.clone() };
       if (a.type === 'robot') {
         mesh.legs = model.children.filter(child => child.userData.dogLeg === true);
@@ -1174,14 +1207,26 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       model.userData.agentId = a.id; v.models.set(a.id, mesh);
     }
   }
+  function buildChargers(v){
+    if(v.chargerModels){disposeTree(v.chargerModels);v.surface.remove(v.chargerModels);}
+    const group=new T.Group();group.name='robot-charging-stations';v.chargerModels=group;v.surface.add(group);
+    for(const cell of v.sim.chargers){const p=v.sim.P(cell),station=new T.Group();station.position.set(p.x-CX,surfaceY(v,p),p.y-CZ);station.scale.setScalar(1.55);
+      const box=(w,h,d,x,y,z,color)=>{const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshBasicMaterial({color}));mesh.position.set(x,y,z);station.add(mesh);};
+      box(.85,.08,.85,0,.04,0,artPalette.outline);box(.69,.035,.69,0,.10,0,artPalette.green);
+      box(.34,.8,.23,0,.43,-.34,artPalette.outline);box(.25,.68,.25,0,.43,-.34,artPalette.cream);
+      box(.18,.23,.02,0,.62,-.20,artPalette.green);box(.08,.12,.03,0,.64,-.18,artPalette.cream);
+      group.add(station);
+    }
+  }
   let mapSerial = 0;
-  function simOptions() { const s = +$('labOrderSeed').value || 7; return { continuous:true, orderSeed: s, agentSeed: s + 4, learning: $('labLearning').checked }; }
+  let runOrderSeed=7;
+  function simOptions(){return {continuous:true,orderSeed:runOrderSeed,agentSeed:runOrderSeed+4,learning:true};}
   function loadVisual(v, map, {archive=true}={}) {
     if(v.key==='S')comparison.beforeLoad(v,archive);
-    v.map = L.cloneMap(map); v.map._key = ++mapSerial; v.sim = new L.LabSim(v.map, simOptions()); v.acc = 0;
-    v.riverCenter = smoothRiverCenter(v.map);
+    v.map = L.cloneMap(map); v.map.elev=v.map.elev.map((h,i)=>['bridge','stairs'].includes(v.map.surface[i])?h:0); v.map._key = ++mapSerial; v.sim = new L.LabSim(v.map, simOptions()); v.acc = 0;
+    v.riverCenter = null;
     buildTerrain(v); v.propSites = fitRiverProps(v);
-    buildRiverVisual(v); buildPlanting(v); buildFoundations(v); buildCustomBuildings(v); buildSlopes(v); buildUnder(v); buildSigns(v); buildModels(v);
+    buildRiverVisual(v); buildPlanting(v); buildFoundations(v); buildCustomBuildings(v); buildUnder(v); buildSigns(v); buildChargers(v); buildModels(v);
     for (const g of [v.holeGroup, v.underHoles]) { disposeTree(g); g.clear(); } v.holes.clear();
     for (const [, b] of v.badges) { v.signGroup.remove(b); disposeSprite(b); } v.badges.clear();
     if(v.key==='S')comparison.begin(v);
@@ -1207,31 +1252,39 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       g.position.set(o.h.x - CX, top, o.h.y - CZ); v.holeGroup.add(g); v.holes.set(k, parts);
     }
   }
-  function badge(v, o) {
-    let s = v.badges.get(o.id);
-    if (!s) {
-      s = sprite(96, 46, 2.35, 2.35 * 46 / 96);
-      s.material.map.magFilter = s.material.map.minFilter = T.NearestFilter;
-      s.material.map.generateMipmaps = false;
-      v.signGroup.add(s);
-      v.badges.set(o.id, s);
-      const blk = o.house.block;
-      s.position.set(blk.x + (blk.w - 1) / 2 - CX, v.map.elev[blk.y * W + blk.x] * U * VZ + (blk.height || 2) + (blk.kind === 'clock' ? 3.4 : 1.35), blk.y + (blk.d - 1) / 2 - CZ);
-    }
-    const left = Math.max(0, o.deadline - v.sim.time), seconds = Math.ceil(left);
-    const text = o.id + '|' + seconds + '|' + o.status;
-    if (s.userData.text === text) return;
-    s.userData.text = text;
-    UI.paintOrderBadge(s.userData.canvas, seconds, Math.min(1, left / R.order.patience), o.id, o.status);
-    s.userData.texture.needsUpdate = true;
-  }
   function syncBadges(v) {
-    const act = new Set(v.sim.orders.filter(o => ACTIVE[o.status]).map(o => o.id));
-    for (const [id, s] of v.badges) if (!act.has(id)) { v.signGroup.remove(s); disposeSprite(s); v.badges.delete(id); }
-    for (const o of v.sim.orders) if (ACTIVE[o.status]) badge(v, o);
+    const groups=new Map();
+    for(const o of v.sim.orders){
+      if(!ACTIVE[o.status])continue;
+      const add=(building,pickup)=>{const key=(pickup?'pickup:':'delivery:')+building.id;if(!groups.has(key))groups.set(key,{building,pickup,orders:[]});groups.get(key).orders.push(o);};
+      add(o.house,false);
+      if(o.status!=='carrying')add(o.restaurant,true);
+    }
+    for(const [id,s] of v.badges)if(!groups.has(id)){v.signGroup.remove(s);disposeSprite(s);v.badges.delete(id);}
+    for(const [key,{building,pickup,orders}] of groups){
+      orders.sort((a,b)=>a.deadline-b.deadline);
+      const rows=orders.slice(0,3).map(o=>{
+        const left=Math.max(0,o.deadline-v.sim.time),seconds=Math.ceil(left);
+        const clock=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+        const robot=v.sim.robots.find(a=>a.order===o);
+        const preparing=pickup&&robot?.busyKind==='pickup'&&robot.busy>0;
+        return {id:o.id,status:o.status,label:pickup?(preparing?'PREPARING':'READY'):clock,remaining:preparing?1-robot.busy/R.robot.prepTime:Math.min(1,left/R.order.patience)};
+      });
+      const heading=pickup?'PICKUP':'DELIVERY';
+      const text=JSON.stringify([heading,rows,orders.length]);let s=v.badges.get(key);
+      const ch=28+rows.length*35+(orders.length>rows.length?10:0);
+      if(s&&s.userData.canvas.height!==ch){v.signGroup.remove(s);disposeSprite(s);v.badges.delete(key);s=null;}
+      if(!s){
+        s=sprite(160,ch,3.4,3.4*ch/160);s.material.map.magFilter=s.material.map.minFilter=T.NearestFilter;s.material.map.generateMipmaps=false;s.material.toneMapped=false;
+        const blk=building.block,roof=architecture.roofHeight(blk);
+        s.position.set(blk.x+(blk.w-1)/2-CX,v.map.elev[blk.y*W+blk.x]*U*VZ+roof+.7+s.scale.y/2,blk.y+(blk.d-1)/2-CZ);
+        s.userData.anchorY=s.position.y-s.scale.y/2;s.userData.building=building.name;s.userData.pickup=pickup;v.signGroup.add(s);v.badges.set(key,s);
+      }
+      if(s.userData.text!==text){s.userData.text=text;UI.paintBuildingOrders(s.userData.canvas,heading,rows,orders.length);s.userData.texture.needsUpdate=true;}
+    }
   }
   function syncOverlay(v) {
-    const layer = app.layer, sim = v.sim, show = layer !== 'surface'; v.overlay.visible = show; v.slopes.visible = layer === 'elev'; syncUnderHeat(v); if (!show) return;
+    const layer = app.layer, sim = v.sim, show = layer !== 'surface'; v.overlay.visible = show; v.slopes.visible = false; syncUnderHeat(v); if (!show) return;
     const m = v.map, maxE = Math.max(1, ...m.elev.filter((e, i) => m.surface[i] === 'road' || m.surface[i] === 'grass'));
     const rgba = new Float32Array(N * 4);
     for (let i = 0; i < N; i++) {
@@ -1256,7 +1309,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const v=app.tab==='build'?V.E:V.S;if(!v.map||!v.sim)return;
     if(app.tab==='build'){$('labName').textContent=v.map.name;$('labLin').textContent=(v.map.lineage||[]).join(' → ')}
     const maxE=Math.max(1,...v.map.elev.filter((e,i)=>['road','grass'].includes(v.map.surface[i])));
-    for(const [id,layer,type] of [['labRobotHeat','robotMap','robot'],['labRatHeat','ratMap','rat'],['labElevationHeat','elev',null]]){
+    for(const [id,layer,type] of [['labRobotHeat','robotMap','robot'],['labRatHeat','ratMap','rat']]){
       const canvas=$(id);if(id==='labRobotHeat')Skin.updateBuild(v,app.tab==='build');Skin.drawMemory(canvas,v,layer,type,UI,maxE,W,H);
       canvas.dataset.mapKey=v.map._key;canvas.dataset.simTime=v.sim.time;
     }
@@ -1345,16 +1398,18 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       placePixelSprite(v, m, p, pane, a);
       if (show && m.pixels && camera) pixelActors.update(T, m.pixels, camera, m.model.rotation.y, now, moving, a.carrying);
       if (m.name) {
-        m.name.visible = show && a.id === app.selected;
+        m.name.visible = false;
         if (m.name.visible) {
           tagText(m.name, a.id, tagColors[a.type]);
           const labelHeight = a.type === 'rat' ? 1.37 : 2.03;
           m.name.position.copy(m.display).add(tmpV.set(0, labelHeight * m.displayScale, 0));
         }
       }
-      const message = a.type === 'robot' ? (showRobotGoal && a.id === app.followRobot ? robotSpeech(a, sim) : '')
+      const message = a.type === 'robot' ? (a.state==='charging'?'Charging '+Math.round(a.energy)+'%':showRobotGoal && a.id === app.followRobot ? robotSpeech(a, sim) : '')
         : a.iconUntil > sim.time ? speechLines[a.icon] ?? a.icon : '';
-      m.bubble.visible = show && !!message;
+      m.intent.visible=show&&showRobotGoal&&(a.id===app.selected||a.state==='charging');
+      if(m.intent.visible&&camera)placeIntent(m,a,sim,camera,viewportHeight);
+      m.bubble.visible = show && !!message && !m.intent.visible;
       if (m.bubble.visible && camera) placeSpeech(m, a, message, camera, viewportHeight, speechSlots);
     }
   }
@@ -1363,7 +1418,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   /* ================= Simulate tab ================= */
   function refreshSim(force) {
     const v = V.S, m = v.sim.summary();
-    $('labName').textContent = v.map.name; $('labLin').textContent = (v.map.lineage || []).join(' → '); $('labLin').title = $('labLin').textContent;
+    $('labName').textContent = displayTownName(v.map); $('labLin').textContent = (v.map.lineage || []).join(' → '); $('labLin').title = $('labLin').textContent;
     if (force && v.map.seed != null) $('labSeed').value = v.map.seed;
     $('mDelivered').textContent=m.delivered;$('mStolen').textContent=m.stolen;$('mTimeout').textContent=m.timeout;
     $('mSr').textContent=pct(m.successRate);$('mAv').textContent=secs(m.avgTime);
@@ -1371,38 +1426,41 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const act = v.sim.orders.filter(o => ACTIVE[o.status]).sort((a, b) => a.deadline - b.deadline).slice(0, 6);
     $('labOrders').innerHTML = act.map(o => { const left = Math.max(0, o.deadline - v.sim.time), f = left / R.order.patience;
       return '<div class="lab-order' + (f < .25 ? ' low' : '') + '"><span>' + o.id + ' · ' + o.house.name + ' · ' + (o.status === 'waiting' ? 'waiting' + (o.unreachable ? ' ⚠ unreachable' : '') : UI.agentDisplayName(o.robot) + (o.status === 'carrying' ? ' delivering' : ' to pickup')) + '</span><span class="b"><i style="width:' + Math.round(f * 100) + '%"></i></span><span class="t">' + Math.ceil(left) + 's</span></div>'; }).join('') || '<span style="color:#6a7a90">No active orders.</span>';
-    const under = v.sim.rats.filter(r => r.layer === 'under').length;
-    $('labFoot').textContent = 't = ' + Math.floor(m.time) + ' s · finished ' + m.finished + '/' + m.total + ' · rats ' + under + ' underground / ' + (v.sim.rats.length - under) + ' above · shoos ' + m.shoos + (m.done ? ' · ✅ round over' : '');
     comparison.update();drawHeatmaps();
   }
   function loadTown(map,options={}) { if(app.tab==='build')setTab('sim'); loadVisual(V.S, map,options); app.running = false; app.selected = null; app.followRobot = null; app.cell = null; syncCounts(); control(); refreshSim(true); }
-  function generateRun(map) { loadTown({ ...map, actorCounts: V.S.map.actorCounts }); }
-  $('labGen').onclick = () => generateRun(L.generateMap(+$('labSeed').value || 0));
-  $('labRand').onclick = () => { $('labSeed').value = 1 + Math.floor(Math.random() * 99999); $('labGen').onclick(); };
+  function generateRun(map,randomized=false){
+    const editing=app.tab==='build',current=editing?V.E.map:V.S.map;
+    map={...map,ordersPerBatch:current.ordersPerBatch||10,...(!randomized?{actorCounts:current.actorCounts}: {})};
+    if(editing){replaceDraft(map);setTab('build');}else loadTown(map);
+  }
+  $('labGen').onclick = () => generateRun(L.generateMap(+$('labSeed').value || 0,{relief:0}));
+  $('labRand').onclick=()=>{const seed=1+Math.floor(Math.random()*99999);$('labSeed').value=seed;generateRun(L.randomizeMap(seed),true);};
   $('labOrig').onclick = () => generateRun(L.townMap());
   $('labEdit').onclick = () => {
-    if (app.tab === 'build') { setTab('sim'); return; }
+    if(app.tab==='build'){saveDraft();return;}
     if (draftSource !== V.S.map._key) replaceDraft(V.S.map);
     setTab('build');
   };
-  for (const id of ['labOrderSeed', 'labLearning']) $(id).onchange = () => {
-    if (app.tab !== 'build') loadTown(V.S.map);
+  for(const [id,delta] of [['fewerOrders',-1],['moreOrders',1]])$(id).onclick=()=>{
+    if(app.tab!=='build')$('labEdit').onclick();
+    V.E.map.ordersPerBatch=T.MathUtils.clamp((V.E.map.ordersPerBatch||10)+delta,1,80);
+    V.E.sim=new L.LabSim(V.E.map,simOptions());buildModels(V.E);syncCounts();buildCheck();
   };
-
   function setTab(t) {
     app.tab = t; for (const b of panel.querySelectorAll('.lab-tabs button')) b.setAttribute('aria-selected', b.dataset.tab === (t==='build'?'sim':t));
     for (const s of panel.querySelectorAll('[data-pane]')) s.hidden = s.dataset.pane !== (t==='build'?'sim':t);
     if (t === 'build') {
       app.running = false;
       app.followRobot = null;
-      if ((tool === 'rock' || tool === 'soil') !== (app.view === 'under')) selectTool(app.view === 'under' ? 'rock' : 'raise');
+      if ((tool === 'rock' || tool === 'soil') !== (app.view === 'under')) selectTool(app.view === 'under' ? 'rock' : 'water-brush');
       buildCheck();
     }
     clearPlacement();
     syncCounts();
     control();
-    if (t === 'compare') comparison.render();panel.querySelector('h3').textContent=t==='compare'?'Compare environments':'Memory maps';
-    app.selected = null; app.cell = null;document.body.classList.toggle('lab-editing',t==='build');$('labEdit').textContent=t==='build'?'Exit editing':'Edit in 3D';drawHeatmaps();
+    if (t === 'compare') comparison.render();panel.querySelector('h3').textContent=t==='compare'?'Compare environments':'Learning map';
+    app.selected = null; app.cell = null;document.body.classList.toggle('lab-editing',t==='build');$('labEdit').textContent=t==='build'?'Save':'Edit';drawHeatmaps();
   }
   panel.querySelectorAll('.lab-tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
   function setView(v){
@@ -1410,7 +1468,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     document.body.dataset.editLayer=app.view;
     for(const b of mapControls.querySelectorAll('[data-v]'))b.setAttribute('aria-pressed',String(b.dataset.v===app.view));
     clearPlacement();
-    if (app.tab === 'build') selectTool(app.view === 'under' ? 'rock' : 'raise');
+    if (app.tab === 'build') selectTool(app.view === 'under' ? 'rock' : 'water-brush');
   }
   mapControls.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>setView(b.dataset.v));
   $('labLayer').onchange=()=>{app.layer=$('labLayer').value;for(const v of Object.values(V)){v.overlayLayer=null;syncOverlay(v)}};
@@ -1420,37 +1478,27 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   function control() {
     if (!app.enabled) return;
     $('play').textContent = app.running ? 'Pause' : 'Start';
-    $('play').disabled = app.tab === 'build' && $('bRun').disabled;
+    $('play').disabled = app.tab === 'build' && $('bSave').disabled;
     $('reset').disabled = app.tab === 'build';
     $('followDog').disabled = app.tab === 'build' || !V.S.sim.robots.length;
     const m = V.S.sim.summary();
     $('gameHud').textContent='';
-    $('gameGoal').textContent = 'Bluehaven · ' + V.S.map.name + ' · t = ' + Math.floor(m.time) + ' s';
+    $('gameGoal').textContent = 'Delivery Bots · ' + displayTownName(V.S.map) + ' · t = ' + Math.floor(m.time) + ' s';
   }
   $('play').onclick = () => {
-    if (app.tab === 'build') { $('bRun').onclick(); return; }
+    if (app.tab === 'build') { if(saveDraft()){app.running=true;control();}return; }
     if (V.S.sim.done) loadVisual(V.S, V.S.map);
     app.running = !app.running;
     control();
   };
   $('reset').onclick = () => { loadTown(V.S.map,{archive:false}); };
   $('speed').onchange = null;
-  $('labCollapse').onclick = () => { const c = panel.classList.toggle('collapsed');document.body.classList.toggle('lab-mem-collapsed',c);$('labCollapse').textContent = c ? '‹ Lab' : 'Hide ›';$('labCollapse').setAttribute('aria-expanded',String(!c)); };
 
   /* ================= Build ================= */
-  const TOOLS = {
-    t: [['raise', 'Raise +0.5 m'], ['lower', 'Lower −0.5 m'], ['smooth', 'Smooth'], ['zero', 'Level to 0 m']],
-    g: [['lawn', 'Lawn'], ['pave', 'Pave']],
-    u: [['rock', 'Rock'], ['soil', 'Soil']],
-    b: buildStyles.length ? [['add-house', 'Add house'], ['add-restaurant', 'Add restaurant']] : [],
-    convert: [['house', 'Convert to house'], ['restaurant', 'Convert to restaurant']],
-  };
-  let tool = 'raise';
-  function newBuildingRole() {
-    if (tool === 'add-house') return 'house';
-    if (tool === 'add-restaurant') return 'restaurant';
-    return null;
-  }
+  const TOOLS={g:[['water-brush','Water brush'],['land-brush','Land brush'],['bridge','Place bridge']],u:[['rock','Rock'],['soil','Soil']]};
+  let tool='water-brush';
+  $('placeCharger').onclick=()=>selectTool('charger');
+  function newBuildingRole(){return tool==='building'?buildStyles.find(style=>style.kind===selectedModel)?.role:null;}
   let draftSource = null, placement = null;
   const undoMaps = [];
   const modelCards = [...buildPanel.querySelectorAll('[data-model]')];
@@ -1462,11 +1510,35 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   doorMark.renderOrder = 10;
   V.E.surface.add(ghost, doorMark);
   doorMark.visible = false;
+  let stroke=null;
+  const brushPreview=new T.InstancedMesh(new T.BoxGeometry(1,.035,1),new T.MeshBasicMaterial({color:'#67b8dd',transparent:true,opacity:.78,depthTest:false,depthWrite:false}),N);
+  brushPreview.count=0;brushPreview.visible=false;brushPreview.renderOrder=16;V.E.surface.add(brushPreview);
+  function cancelPaint(){stroke=null;app.paintActive=false;brushPreview.visible=false;brushPreview.count=0;}
+  function updateStroke(cell){
+    if(!stroke)return;
+    if(stroke.points.at(-1)?.x!==cell.x||stroke.points.at(-1)?.y!==cell.y)stroke.points.push(cell);
+    const result=L.paintWaterStroke(stroke.base,stroke.points,tool==='water-brush');stroke.result=result;
+    brushPreview.material.color.set(tool==='water-brush'?'#67b8dd':'#e5e5d2');brushPreview.count=result.cells.length;
+    result.cells.forEach((i,k)=>{dummy.position.set(i%W-CX,.075,Math.floor(i/W)-CZ);dummy.scale.set(1,1,1);dummy.updateMatrix();brushPreview.setMatrixAt(k,dummy.matrix);});
+    brushPreview.instanceMatrix.needsUpdate=true;brushPreview.visible=true;brushPreview.frustumCulled=false;
+  }
+  function editBrush(cell){const result=L.paintWaterStroke(V.E.map,[cell],tool==='water-brush');if(result.changed)commitEdit(result.map);}
+  function previewBridge(cx,cy){
+    const plan=L.planBridge(V.E.map,cx,cy),cells=plan.cells||[cy*W+cx];
+    const center=cells.reduce((p,i)=>({x:p.x+i%W,y:p.y+Math.floor(i/W)}),{x:0,y:0});center.x/=cells.length;center.y/=cells.length;
+    const preview=architecture.create({kind:'bridge',role:'bridge',w:1.05,d:Math.max(2,cells.length+.4),name:'Bridge preview'});
+    if(plan.axis==='x')preview.rotation.y=Math.PI/2;
+    preview.position.set(center.x-CX,.12,center.y-CZ);preview.traverse(part=>{if(part.isMesh)part.material=ghostMaterial;if(part.isLineSegments)part.visible=false;});
+    ghost.clear();ghost.add(preview);ghostMaterial.color.set(plan.error?'#e67e79':'#91c8fb');doorMark.visible=false;
+    app.placementValid=!plan.error;$('editStatus').textContent=plan.error||'';$('editStatus').hidden=!plan.error;
+    return plan;
+  }
   function currentCounts(sim) {
     return { robot: sim.robots.length, person: sim.people.length, rat: sim.rats.length };
   }
   function syncCounts() {
     const v = app.tab === 'build' ? V.E : V.S;
+    $('orderRate').textContent=v.map.ordersPerBatch||10;
     const counts = v.map?.actorCounts || currentCounts(v.sim);
     for (const [type] of participantTypes) $('count-' + type).value = counts[type];
   }
@@ -1504,7 +1576,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     syncCounts();
     buildCheck();
   }
-  $('bUndo').onclick = () => {
+  function undoEdit(){
     const map = undoMaps.pop();
     if (!map) return;
     clearPlacement();
@@ -1513,38 +1585,29 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     buildCheck();
   };
   function clearPlacement() {
+    cancelPaint();
     placement = null;
     ghost.clear();
     doorMark.visible = false;
-    const role = newBuildingRole();
-    $('buildingHint').textContent = role ? 'Point at empty ground to preview the ' + role + '. Click to place it.' : '';
-    $('buildingHint').dataset.invalid = 'false';
+    app.placementValid=false;
   }
-  function updateModelSelection() {
-    const role = newBuildingRole();
-    $('buildingHint').hidden = !role;
-    for (const card of modelCards) card.setAttribute('aria-pressed', String(!!role && card.dataset.model === selectedModel));
+  function updateModelSelection(){
+    $('placeCharger').setAttribute('aria-pressed',String(tool==='charger'));
+    for(const card of modelCards)card.setAttribute('aria-pressed',String(tool==='building'&&card.dataset.model===selectedModel));
   }
-  function selectTool(next) {
-    tool = next;
-    const role = newBuildingRole();
-    const preferredStyle = role === 'restaurant' ? 'shop' : 'rowhouse';
-    if (role && buildStyles.some(style => style.kind === preferredStyle)) selectedModel = preferredStyle;
-    clearPlacement();
-    updateModelSelection();
-    const convert = tool === 'house' || tool === 'restaurant';
-    $('convertHint').hidden = !convert;
-    $('convertHint').textContent = convert ? 'Click a building already on the map to turn it into a ' + tool + '.' : '';
-    for (const button of buildPanel.querySelectorAll('[data-tool]')) button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
+  function selectTool(next){
+    tool=next;cancelPaint();clearPlacement();updateModelSelection();
+    for(const button of buildPanel.querySelectorAll('[data-tool]'))button.setAttribute('aria-pressed',String(button.dataset.tool===tool));
+    $('editStatus').hidden=true;
   }
-  for (const [g, list] of Object.entries(TOOLS)) buildPanel.querySelector('[data-group="' + g + '"]').innerHTML = list.map(([k, n]) => '<button data-tool="' + k + '" aria-pressed="' + (k === tool) + '">' + n + '</button>').join('');
-  buildPanel.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { if(app.tab!=='build')$('labEdit').onclick(); selectTool(b.dataset.tool); });
-  for (const card of modelCards) card.onclick = () => {
-    if (app.tab !== 'build') $('labEdit').onclick();
-    if (!newBuildingRole()) selectTool('add-house');
-    selectedModel = card.dataset.model;
-    updateModelSelection();
-    if (placement) previewPlacement(placement.cx, placement.cy);
+  for(const [group,list] of Object.entries(TOOLS))buildPanel.querySelector('[data-group="'+group+'"]').innerHTML=list.map(([id,name])=>id==='bridge'?'<button class="lab-water-bridge" data-tool="bridge" aria-pressed="false"><canvas id="bridgeThumb" width="'+thumbWidth+'" height="'+thumbHeight+'" aria-hidden="true"></canvas><span>Bridge</span></button>':'<button data-tool="'+id+'" aria-pressed="false">'+name+'</button>').join('');
+  buildPanel.querySelectorAll('[data-tool]').forEach(button=>button.onclick=()=>{if(app.tab!=='build')$('labEdit').onclick();selectTool(button.dataset.tool)});
+  buildPanel.querySelector('[data-tool="water-brush"]').title='Hold and drag on the map to paint water.';
+  buildPanel.querySelector('[data-tool="land-brush"]').title='Hold and drag to restore land.';
+  buildPanel.querySelector('[data-tool="bridge"]').title='Point at water and click to connect its two banks.';
+  for(const card of modelCards)card.onclick=()=>{
+    if(app.tab!=='build')$('labEdit').onclick();
+    selectedModel=card.dataset.model;selectTool('building');
   };
   function drawBuildingThumbnails(renderer) {
     if (thumbnailsDrawn || !modelCards.length || !renderer.readRenderTargetPixels) return;
@@ -1560,7 +1623,8 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const pixels = new Uint8Array(thumbWidth * thumbHeight * 4);
     const rowSize = thumbWidth * 4;
     try {
-      for (const [index, style] of buildStyles.entries()) {
+      const bridgeStyle={kind:'bridge',role:'bridge',w:2,d:3,source:{kind:'bridge',role:'bridge',w:2,d:3}};
+      for (const [index, style] of [...buildStyles,bridgeStyle].entries()) {
         const model = copyBuilding(style, { x: 0, y: 0, w: style.w, d: style.d }, 0);
         model.position.set(0, 0, 0);
         const bounds = buildingMeshBounds(model);
@@ -1582,7 +1646,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
         renderer.render(previewScene, previewCamera);
         renderer.readRenderTargetPixels(target, 0, 0, thumbWidth, thumbHeight, pixels);
         previewScene.remove(model);
-        const ctx = modelCards[index].querySelector('canvas').getContext('2d');
+        const ctx = (style.kind==='bridge'?$('bridgeThumb'):modelCards[index].querySelector('canvas')).getContext('2d');
         const image = ctx.createImageData(thumbWidth, thumbHeight);
         for (let y = 0; y < thumbHeight; y++) {
           const row = (thumbHeight - 1 - y) * rowSize;
@@ -1600,7 +1664,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const style = buildStyles.find(style => style.kind === selectedModel);
     if (!role || !style) return null;
     if (placement?.cx === cx && placement?.cy === cy && placement.style === style && placement.block.role === role) return placement;
-    const map = V.E.map, {w, d, kind} = style, x = cx - Math.floor((w - 1) / 2), y = cy - Math.floor((d - 1) / 2);
+    const map = V.E.map, {w, d} = style, kind=role==='facility'?((map.blocks||[]).filter(b=>b.role==='facility').length%2?'toilet':'park'):role==='house'?((map.blocks||[]).filter(b=>b.role==='house').length%2?'glass':'rowhouse'):style.kind, x = cx - Math.floor((w - 1) / 2), y = cy - Math.floor((d - 1) / 2);
     const existing = new Set((map.blocks || []).map(block => block.name));
     let number = 1;
     while (existing.has(style.label + ' ' + number)) number++;
@@ -1609,7 +1673,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const cells = [];
     if (!reason) {
       for (let yy = y; yy < y + d; yy++) for (let xx = x; xx < x + w; xx++) cells.push(yy * W + xx);
-      if (cells.some(i => ['house', 'restaurant'].includes(map.surface[i]))) reason = 'This overlaps another building.';
+      if (cells.some(i => ['house', 'restaurant','facility'].includes(map.surface[i]))) reason = 'This overlaps another building.';
       else if (cells.some(i => ['water', 'bridge', 'stairs'].includes(map.surface[i]))) reason = 'Leave the river and bridge clear.';
       else if (V.E.riverCenter) {
         for (let xx = x - .5; xx <= x + w - .5; xx += .25) {
@@ -1648,8 +1712,8 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       const p = V.E.sim.P(door);
       doorMark.position.set(p.x - CX, terrainSurfaceHeight(V.E, p.x, p.y) + .09, p.y - CZ);
     }
-    $('buildingHint').textContent = reason || 'Click to place this ' + role + '. The ring marks its entrance.';
-    $('buildingHint').dataset.invalid = String(!!reason);
+    app.placementValid=!reason;
+    $('editStatus').textContent=reason; $('editStatus').hidden=!reason;
     placement = {cx, cy, style, block, cells, elevation, reason};
     return placement;
   }
@@ -1667,97 +1731,52 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     L.protectNests(map);
     commitEdit(map);
   }
-  function paint(cx, cy) {
-    if (newBuildingRole()) { placeBuilding(cx, cy); return; }
-    if ((tool === 'rock' || tool === 'soil') !== (app.view === 'under')) return;
-    const m = L.cloneMap(V.E.map), r = tool === 'restaurant' || tool === 'house' ? 0 : +$('bBrush').value, done = new Set();
-    const blockAt = (x, y) => m.blocks?.find(b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.d);
-    for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
-      if (x < 0 || y < 0 || x >= W || y >= H) continue; const i = y * W + x, s = m.surface[i], blk = blockAt(x, y);
-      if (tool === 'restaurant' || tool === 'house') { if (blk) { blk.role = tool; L.paintBlocks(m); L.protectNests(m); } continue; }
-      if (tool === 'rock' || tool === 'soil') { if (m.under[i] !== 'water' && !V.E.sim.nests.has(i)) m.under[i] = tool; continue; }
-      if (tool === 'lawn' && s === 'road') { m.surface[i] = 'grass'; continue; } if (tool === 'pave' && s === 'grass') { m.surface[i] = 'road'; continue; }
-      if (s === 'water' || s === 'bridge' || s === 'stairs' || tool === 'lawn' || tool === 'pave') continue;
-      const cells = blk ? (() => { const c = []; for (let yy = blk.y; yy < blk.y + blk.d; yy++) for (let xx = blk.x; xx < blk.x + blk.w; xx++) c.push(yy * W + xx); return c; })() : [i];
-      const id = blk ? 'b' + blk.name : i; if (done.has(id)) continue; done.add(id);
-      for (const j of cells) {
-        if (tool === 'raise') m.elev[j] = Math.min(20, +(m.elev[j] + .5).toFixed(1));
-        if (tool === 'lower') m.elev[j] = Math.max(0, +(m.elev[j] - .5).toFixed(1));
-        if (tool === 'zero') m.elev[j] = 0;
-        if (tool === 'smooth' && !blk) { const nb = [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([dx, dy]) => [x + dx, y + dy]).filter(([a, b]) => a >= 0 && b >= 0 && a < W && b < H).map(([a, b]) => b * W + a).filter(k => m.surface[k] === 'road' || m.surface[k] === 'grass');
-          m.elev[j] = +((m.elev[j] + nb.reduce((t, k) => t + m.elev[k], 0)) / (nb.length + 1)).toFixed(1); }
-      }
+  function paint(cx,cy){
+    if(tool==='charger'){
+      const map=L.cloneMap(V.E.map),cell=cy*W+cx;
+      if(!['road','grass'].includes(map.surface[cell]))return;
+      map.chargers=(map.chargers||V.E.sim.chargers).slice();if(!map.chargers.includes(cell)){map.chargers.push(cell);commitEdit(map);}return;
     }
-    if (['surface', 'elev', 'under'].some(key => m[key].some((value, i) => V.E.map[key][i] !== value))) commitEdit(m);
+    if(newBuildingRole()){placeBuilding(cx,cy);return;}
+    if(tool==='water-brush'||tool==='land-brush'){editBrush({x:cx,y:cy});return;}
+    if(tool==='bridge'){const result=L.placeBridge(V.E.map,cx,cy);if(result.error){$('editStatus').textContent=result.error;$('editStatus').hidden=false;}else commitEdit(result.map);return;}
+    const map=L.cloneMap(V.E.map),i=cy*W+cx;
+    if((tool==='rock'||tool==='soil')&&map.under[i]!=='water'&&!V.E.sim.nests.has(i))map.under[i]=tool;
+    if(tool==='lawn'&&map.surface[i]==='road')map.surface[i]='grass';
+    if(tool==='pave'&&map.surface[i]==='grass')map.surface[i]='road';
+    if(map.surface[i]!==V.E.map.surface[i]||map.under[i]!==V.E.map.under[i])commitEdit(map);
   }
   function buildCheck() {
+    Skin.updateBuild(V.E);
     const s = V.E.sim, out = [];
     if (!L.walkConnected(V.E.map)) out.push('<div class="lab-warn">Streets are not all connected.</div>');
     if (!s.restaurants.length) out.push('<div class="lab-warn">Needs at least one restaurant.</div>');
     if (s.restaurants.length) { const reach = new Set([s.restaurants[0].door]), q = [s.restaurants[0].door];
       while (q.length) { const i = q.pop(); for (const j of s.neighbors(i)) if (!reach.has(j) && Number.isFinite(s.surfaceCost('robot', i, j, 1))) { reach.add(j); q.push(j); } }
       const bad = s.houses.filter(h => !reach.has(h.door)).length;
-      out.push(bad ? '<div class="lab-warn">' + bad + ' house(s) unreachable for robots (slope).</div>' : '<div class="lab-ok">Every house is reachable for robots.</div>'); }
+      out.push(bad ? '<div class="lab-warn">' + bad + ' house(s) unreachable for robots.</div>' : '<div class="lab-ok">Every house is reachable for robots.</div>'); }
     const missing = [['robot', s.robots, 'Deliver robots need a restaurant entrance.'], ['person', s.people, 'Pedestrians need a home entrance.'],
       ['rat', s.rats, 'Rats need a nest beneath a restaurant.']].filter(([type, agents]) => (V.E.map.actorCounts?.[type] ?? agents.length) !== agents.length);
     for (const [, , message] of missing) out.push('<div class="lab-warn">' + message + '</div>');
-    $('bRun').disabled = missing.length > 0;
-    $('bUndo').disabled = !undoMaps.length;
+    $('bSave').disabled = missing.length > 0;
     control();
-    const highest = Math.max(0, ...V.E.map.elev.filter((e, i) => V.E.map.surface[i] === 'road' || V.E.map.surface[i] === 'grass'));
-    out.push('<p>' + s.houses.length + ' houses · ' + s.restaurants.length + ' restaurants · ' + s.robots.length + ' deliver robots · ' + s.people.length + ' pedestrians · ' + s.rats.length + ' rats · highest ground ' + highest.toFixed(1) + ' m</p>');
-    $('bCheck').innerHTML = out.join('');
+    $('editStatus').innerHTML=out.filter(text=>text.includes('lab-warn')).join('');
+    $('editStatus').hidden=!$('editStatus').textContent;
   }
-  function generateDraft(map) {
-    const v = app.tab === 'build' ? V.E : V.S;
-    const actorCounts = v.map.actorCounts || currentCounts(v.sim);
-    replaceDraft({...map, actorCounts});
-    setTab('build');
+  function saveDraft(){
+    if($('bSave').disabled)return false;
+    loadTown(V.E.map);setView('surface');app.running=false;draftSource=null;control();return true;
   }
-  $('bOriginal').onclick = () => generateDraft(L.townMap());
-  $('bGen').onclick = () => generateDraft(L.generateMap(+$('bSeed').value || 1, { relief: +$('bRelief').value, restaurants: +$('bRest').value }));
-  $('bRand').onclick = () => { $('bSeed').value = 1 + Math.floor(Math.random() * 99999); $('bGen').onclick(); };
-  $('bExport').onclick = () => { const m = { ...V.E.map }; delete m._key; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(m)], { type: 'application/json' })); a.download = 'bluehaven-' + m.name.replace(/[^\w-]+/g, '_') + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
-  $('bImport').onchange = async e => {
-    const f = e.target.files[0];
-    if (!f) return;
-    try {
-      const m = JSON.parse(await f.text());
-      if (m.w !== W || m.h !== H || ![m.surface, m.elev, m.under].every(layer => Array.isArray(layer) && layer.length === N) ||
-          !m.elev.every(Number.isFinite) || typeof m.name !== 'string' || (m.actorCounts != null && !L.validActorCounts(m.actorCounts))) {
-        throw new Error('Expected a valid ' + W + ' × ' + H + ' Bluehaven map.');
-      }
-      if (m.blocks != null && (!Array.isArray(m.blocks) || m.blocks.length > N || m.blocks.some(b => !b ||
-          ![b.x, b.y, b.w, b.d].every(Number.isInteger) || b.x < 0 || b.y < 0 || b.w < 1 || b.d < 1 ||
-          b.x + b.w > W || b.y + b.d > H || !['house', 'restaurant'].includes(b.role) ||
-          typeof b.name !== 'string' || /[<>]/.test(b.name) || (b.added && !buildStyles.some(style => style.kind === b.kind))))) {
-        throw new Error('The building list contains an invalid entry.');
-      }
-      m.lineage = Array.isArray(m.lineage) ? m.lineage : ['imported'];
-      replaceDraft(m);
-      setTab('build');
-    } catch (err) {
-      $('bCheck').textContent = 'Import failed. ' + err.message;
-    }
-    e.target.value = '';
-  };
-  $('bEval').onclick = () => { $('bEvalOut').textContent = 'Evaluating…'; setTimeout(() => { const m = L.evaluate(V.E.map, { learning: $('labLearning').checked }); $('bEvalOut').innerHTML = '2 order sets · success <b>' + pct(m.successRate) + '</b> · avg delivery <b>' + secs(m.avgTime) + '</b> · stolen ' + m.stolen + ' · late ' + m.timeout + ' · holes dug ' + m.holesDug; }, 30); };
-  $('bRun').onclick = () => {
-    if ($('bRun').disabled) return;
-    loadTown(V.E.map);
-    setView('surface');
-    app.running = true;
-    control();
-  };
+  $('bSave').onclick=saveDraft;
 
   /* ================= Saved environment comparisons (no background simulations) ================= */
   let storage=null;try{storage=window.localStorage}catch{}
   const history=new UI.ComparisonHistory({storage});let runSerial=0;
   const comparison={
-    current:null,wantCapture:false,lastRender:'',
+    current:null,wantCapture:false,lastRender:'',artFailures:new Set(),
     begin(v){
       const map=L.cloneMap(v.map);delete map._key;
-      this.current={id:Date.now()+'-'+(++runSerial),map,options:{orderSeed:v.sim.orderSeed,agentSeed:v.sim.agentSeed,learning:v.sim.learning,actorCounts:map.actorCounts},preview:null,elapsed:0,progress:0,metrics:v.sim.summary(),benchmark:null};
+      this.current={id:Date.now()+'-'+(++runSerial),map,options:{orderSeed:v.sim.orderSeed,agentSeed:v.sim.agentSeed,learning:v.sim.learning,actorCounts:map.actorCounts,ordersPerBatch:map.ordersPerBatch||10},preview:null,elapsed:0,progress:0,metrics:v.sim.summary(),benchmark:null};
       this.wantCapture=true;this.lastRender='';this.render();
     },
     update(){
@@ -1781,9 +1800,30 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
         app.layer='surface';pass(v,'surface',lastNow,camera,240,false);sizePlaceLabels(v,'surface',camera,240,4.5);renderer.setViewport(0,0,width,height);renderer.setScissor(0,0,width,height);renderer.setScissorTest(true);renderer.render(scene,camera);
         const canvas=document.createElement('canvas');canvas.width=384;canvas.height=240;const ctx=canvas.getContext('2d'),ratio=renderer.getPixelRatio();
         ctx.drawImage(renderer.domElement,0,renderer.domElement.height-height*ratio,width*ratio,height*ratio,0,0,384,240);
-        this.current.preview=canvas.toDataURL('image/webp',.78);if(updateSaved)history.updatePreview(this.current.id,this.current.preview);this.lastRender='';
+        this.current.preview=canvas.toDataURL('image/webp',.78);this.current.previewArt=ART_REVISION;if(updateSaved)history.updatePreview(this.current.id,this.current.preview,ART_REVISION);this.lastRender='';
       }catch{ /* A blocked screenshot does not interrupt the running city. */ }
       finally{app.layer=oldLayer;v.overlayLayer=null;renderer.setViewport(viewport);renderer.setScissor(scissor);renderer.setScissorTest(scissorTest);this.wantCapture=false;}
+      this.render();
+    },
+    refreshArtwork(renderer){
+      if(!renderer.getRenderTarget||!renderer.setRenderTarget||!renderer.readRenderTargetPixels)return;
+      const record=[...history.best,history.previous].filter(Boolean).find(r=>r.previewArt!==ART_REVISION&&!this.artFailures.has(r.id));
+      if(!record)return;
+      const stage=new T.Scene();stage.background=scene.background;
+      for(const light of scene.children)if(light.isLight){const copy=light.clone();copy.castShadow=false;stage.add(copy);}
+      const map=record.map,river=new T.Group(),surface=new T.Group(),under=new T.Group();stage.add(surface,river);
+      const town={map,river,surface,under,riverCenter:null,sim:new L.LabSim(map)};buildTerrain(town);buildRiverVisual(town);buildChargers(town);
+      for(const block of map.blocks||[]){const model=architecture.create(block);model.position.set(block.x+(block.w-1)/2-CX,0,block.y+(block.d-1)/2-CZ);stage.add(model);}
+      const camera=new T.OrthographicCamera(-35.2,35.2,22,-22,.1,220);camera.position.set(43,60,53);camera.lookAt(0,0,0);camera.updateProjectionMatrix();
+      const target=new T.WebGLRenderTarget(384,240,{colorSpace:T.SRGBColorSpace}),previous=renderer.getRenderTarget();
+      try{
+        renderer.setRenderTarget(target);renderer.render(stage,camera);
+        const pixels=new Uint8Array(384*240*4);renderer.readRenderTargetPixels(target,0,0,384,240,pixels);
+        const canvas=document.createElement('canvas');canvas.width=384;canvas.height=240;const ctx=canvas.getContext('2d'),image=ctx.createImageData(384,240);
+        for(let y=0;y<240;y++)image.data.set(pixels.subarray((239-y)*384*4,(240-y)*384*4),y*384*4);
+        ctx.putImageData(image,0,0);history.updatePreview(record.id,canvas.toDataURL('image/webp',.78),ART_REVISION);this.lastRender='';
+      }catch{this.artFailures.add(record.id); /* A context reset reloads the page and retries these previews. */ }
+      finally{renderer.setRenderTarget(previous);target.dispose();town.terrain.material.userData.surfaceTexture?.dispose();town.terrain.material.dispose();disposeTree(surface);disposeTree(river);}
       this.render();
     },
     render(){
@@ -1796,28 +1836,27 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   };
   function renderComparisonCard(slot,record,other){
     const el=$('compare-'+slot);Skin.compareGlyph(el,record,other);el.querySelector('button').disabled=!record;
-    const image=el.querySelector('img'),placeholder=el.querySelector('.compare-placeholder'),hasPreview=!!record?.preview?.startsWith('data:image/');
+    const image=el.querySelector('img'),placeholder=el.querySelector('.compare-placeholder'),hasPreview=record?.previewArt===ART_REVISION&&!!record?.preview?.startsWith('data:image/');
     image.hidden=!hasPreview;placeholder.hidden=hasPreview;if(hasPreview)image.src=record.preview;else image.removeAttribute('src');
-    el.querySelector('.compare-name').textContent=record?record.map.name:'No record yet';
+    el.querySelector('.compare-name').textContent=record?displayTownName(record.map):'No record yet';
     el.querySelector('.compare-score').textContent=record?.benchmark?record.benchmark.fitness.toFixed(1):'—';
-    el.querySelector('.compare-state').textContent=record?.benchmark?'First 20 orders · Fixed Fitness':record?'Unscored · '+record.progress+'/20 orders':'Recorded after 20 resolved orders';
-    el.querySelector('.compare-detail').textContent=record?(record.benchmark?'Delivered '+record.benchmark.delivered+' · Stolen '+record.benchmark.stolen+' · Timed out '+record.benchmark.timeout+' · Success '+pct(record.benchmark.successRate)+' · Average '+secs(record.benchmark.avgTime):'Benchmark not reached; excluded from best-score rankings.'):slot==='best'?'Waiting for the first environment to reach the benchmark.':'Generate or run another environment to save the previous city here.';
-    el.querySelector('.compare-meta').textContent=record?'Seed '+(record.map.seed??'original')+' · Order '+record.options.orderSeed+' · Learning '+(record.options.learning?'on':'off')+' · Runtime '+Math.round(record.elapsed)+' s':'';
   }
   for(const slot of ['best','previous'])$('compare-'+slot).querySelector('button').onclick=()=>{
     const record=slot==='best'?history.bestFor(comparison.current.options):history.previous;if(!record)return;
-    $('labOrderSeed').value=record.options.orderSeed;$('labLearning').checked=record.options.learning;
+    runOrderSeed=record.options.orderSeed||7;
     loadTown(record.map,{archive:false});setTab('sim');setView('surface');
   };
 
   // The map fills the window behind the glass panels; the camera frames the town inside the free area between them.
   window.labCameraInsets = () => {
     if (!app.enabled || innerWidth < 761) return null;
-    const left = buildPanel.getBoundingClientRect().right, right = innerWidth - rightRail.getBoundingClientRect().left;
-    return { left: Math.max(0, left), right: Math.max(0, right), top: 72, bottom: 56 };
+    const left=dockPanels[0].closed?0:buildPanel.getBoundingClientRect().right;
+    const openRight=dockPanels.filter(d=>d.side==='right'&&d.el!==ordersPanel&&!d.closed);
+    const right=openRight.length?innerWidth-Math.min(...openRight.map(d=>d.el.getBoundingClientRect().left)):0;
+    return { left: Math.max(0, left), right: Math.max(0, right), top: Math.max(72,Math.min(innerHeight*.32,ordersPanel.getBoundingClientRect().bottom)), bottom: 56 };
   };
   /* ================= start ================= */
-  loadVisual(V.S, L.generateMap(12)); loadVisual(V.E, L.townMap());
+  loadVisual(V.S, L.generateMap(12,{relief:0})); loadVisual(V.E, L.townMap());
   app.enabled=true;app.running=false;labRoot.visible=true;sim.pause();
   document.body.classList.add('agents-mode','lab-mode');
   [...$('speed').options].forEach((option,index)=>option.textContent=['Normal 4×','Fast 15×','Slow 1×'][index]);
@@ -1831,53 +1870,37 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const agent = v.sim.agents.find(a => a.id === id) || v.sim.robots[0];
     return agent ? v.sim.pos(agent) : { x: CX, y: CZ };
   }
-  const distanceLines = new T.Group();labRoot.add(distanceLines);
+  const distanceLines = new T.Group();distanceLines.name='agent-distance-lines';labRoot.add(distanceLines);
   let distanceStamp='',distanceAt=-Infinity;
   function showDistances(v,pane,now){
     distanceLines.visible=!comparison.wantCapture;
-    const stamp=v.map._key+':'+pane+':'+$('distanceRobot').value+':'+$('distanceRat').value;
-    if(stamp===distanceStamp && now-distanceAt<100)return;
-    distanceStamp=stamp;distanceAt=now;
+    const select=$('distanceAgent'),key=v.map._key+':'+v.sim.agents.map(a=>a.id).join(',');
+    if(select.dataset.agents!==key){const old=select.value;select.innerHTML=v.sim.agents.map(a=>`<option value="${a.id}">${a.type==='robot'?'🤖':a.type==='rat'?'🐀':'🚶'} ${UI.agentDisplayName(a.id)}</option>`).join('');select.dataset.agents=key;if(v.sim.agents.some(a=>a.id===old))select.value=old;}
+    if(app.selected&&v.sim.agents.some(a=>a.id===app.selected))select.value=app.selected;
+    const agent=v.sim.agents.find(a=>a.id===select.value)||v.sim.agents.find(a=>v.sim.distanceMetrics(a))||v.sim.agents[0];
+    const stamp=v.map._key+':'+pane+':'+agent?.id;
+    if(stamp===distanceStamp&&now-distanceAt<100)return;distanceStamp=stamp;distanceAt=now;
     while(distanceLines.children.length){const line=distanceLines.children[0];distanceLines.remove(line);line.geometry.dispose();line.material.dispose();}
-    const project=p=>new T.Vector3(p.x-CX,(pane==='surface'?p.z*U*VZ:underTop(v.sim,Math.round(p.y)*W+Math.round(p.x))+(p.layer==='surface'?R.groundDepth*U*VZ:0))+.22,p.y-CZ);
-    for(const [type,id] of [['robot','Robot'],['rat','Rat']]){
-      const select=$('distance'+id),agents=v.sim.agents.filter(a=>a.type===type),old=select.value;
-      if(select.dataset.agents!==agents.map(a=>a.id).join(',')){
-        select.innerHTML=agents.map(a=>`<option value="${a.id}">${UI.agentDisplayName(a.id)}</option>`).join('');select.dataset.agents=agents.map(a=>a.id).join(',');
-        if(agents.some(a=>a.id===old))select.value=old;
-      }
-      const a=agents.find(a=>a.id===select.value)||agents[0],m=v.sim.distanceMetrics(a);
-      const out=$('distance'+id+'Value');
-      if(!m){out.textContent='No active target';delete out.dataset.straight;delete out.dataset.route;continue;}
-      const fmt=x=>x==null?'No route':x.toFixed(1)+' m';
-      out.textContent=`Straight ${fmt(m.straight)} · Route ${fmt(m.route)}`;
-      out.title=`Target (${m.goal.x}, ${m.goal.y}) · ${m.goal.layer} · ${a.state}`;
-      out.dataset.straight=String(m.straight);out.dataset.route=String(m.route);
-      const add=(points,color,dashed)=>{
-        if(!points||points.length<2)return;
-        const material=dashed?new T.LineDashedMaterial({color,dashSize:.25,gapSize:.16,depthTest:false,transparent:true,opacity:.9}):new T.LineBasicMaterial({color,depthTest:false,transparent:true,opacity:.85});
-        const line=new T.Line(new T.BufferGeometry().setFromPoints(points.map(project)),material);if(dashed)line.computeLineDistances();line.renderOrder=15;distanceLines.add(line);
-      };
-      add([m.from,m.goal],0xf09a35,true);add(m.points,0x298be8,false);
+    const m=v.sim.distanceMetrics(agent),out=$('distanceAgentValue');$('distanceAgentTarget').textContent=agent?intentLabel(agent,m):'No agents';
+    if(!m){out.textContent='No active target';if(agent?.type==='robot'){const battery=document.createElement('div');battery.className='agent-battery';battery.innerHTML='<span>Battery '+Math.round(agent.energy??100)+'%</span><progress max="100" value="'+(agent.energy??100)+'"></progress>';out.appendChild(battery);}delete out.dataset.straight;delete out.dataset.route;return;}
+    out.textContent=`Euclidean ${m.straight.toFixed(1)} m · Route ${m.route==null?'No route':m.route.toFixed(1)+' m'}`;out.dataset.straight=m.straight;out.dataset.route=m.route;
+    if(agent.type==='robot'){const battery=document.createElement('div');battery.className='agent-battery';battery.innerHTML='<span>Battery '+Math.round(agent.energy??100)+'%</span><progress max="100" value="'+(agent.energy??100)+'"></progress>';out.appendChild(battery);}
+    const project=p=>new T.Vector3(p.x-CX,(pane==='surface'?p.z*U*VZ:underTop(v.sim,Math.round(p.y)*W+Math.round(p.x)))+.28,p.y-CZ);
+    if(m.points?.length>1&&m.route>.001){
+      const curve=new T.CurvePath();for(let i=1;i<m.points.length;i++)curve.add(new T.LineCurve3(project(m.points[i-1]),project(m.points[i])));
+      const tube=new T.Mesh(new T.TubeGeometry(curve,Math.min(512,m.points.length*4),.035,4,false),new T.MeshBasicMaterial({color:'#4778cf',depthTest:false,depthWrite:false}));tube.renderOrder=98;distanceLines.add(tube);
     }
+    const line=new T.Line(new T.BufferGeometry().setFromPoints([project(m.from),project(m.goal)]),new T.LineDashedMaterial({color:'#ed9a36',dashSize:.23,gapSize:.13,depthTest:false,depthWrite:false}));line.computeLineDistances();line.renderOrder=100;distanceLines.add(line);
+    const marker=new T.Mesh(new T.SphereGeometry(.095,8,6),new T.MeshBasicMaterial({color:'#ed9a36',depthTest:false,depthWrite:false}));marker.position.copy(project(m.goal));marker.renderOrder=101;distanceLines.add(marker);
   }
-  const landmarkNames = new Set(['Town Hall', 'Blueglass Tower', 'Station House']);
-  const buildingSigns = buildings.flatMap(building => building.children.filter(child => child.isSprite).map(sign => ({
-    sign, name: building.userData.name,
-    landmark: sign.userData.buildingName === true && landmarkNames.has(building.userData.name),
-  })));
+  $('distanceAgent').onchange=()=>{app.selected=$('distanceAgent').value;app.selPane=app.view;distanceStamp='';};
   function sizePlaceLabels(v, pane, camera, viewportHeight, minFont) {
-    if (!viewportHeight || !camera.isOrthographicCamera) return;
-    const pixelsPerUnit = viewportHeight / (camera.top - camera.bottom);
-    const activeGroup = pane === 'surface' ? v.signGroup : v.nestSigns;
-    const labels = v.signs.filter(sign => sign.parent === activeGroup);
-    for (const {sign} of buildingSigns) if (sign.visible) labels.push(sign);
-    for (const sign of labels) {
-      const {font, height} = sign.userData.placeSize;
-      const image = sign.material.map.image;
-      const fontPixels = T.MathUtils.clamp(height * font / image.height * pixelsPerUnit, minFont, 15);
-      const signHeight = fontPixels * image.height / (font * pixelsPerUnit);
-      sign.scale.set(signHeight * image.width / image.height, signHeight, 1);
+    if(!viewportHeight||!camera.isOrthographicCamera)return;
+    const pixelsPerUnit=viewportHeight/(camera.top-camera.bottom);
+    for(const badge of v.badges.values()){
+      const width=T.MathUtils.clamp(3.4*pixelsPerUnit,minFont<5?30:128,minFont<5?60:190)/pixelsPerUnit;
+      badge.scale.set(width,width*badge.userData.canvas.height/160,1);
+      badge.position.y=badge.userData.anchorY+badge.scale.y/2;
     }
   }
   const hiddenInUnder = () => [...buildings, ...liftables];
@@ -1886,9 +1909,6 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     if (v.overlayLayer !== app.layer) { v.overlayLayer = app.layer; syncOverlay(v); }
     applyTown(v);
     lightTown(pane === 'surface');
-    for (const {sign, name, landmark} of buildingSigns) {
-      sign.visible = pane === 'surface' && landmark && !v.restaurantNames.has(name);
-    }
     riverLife.visible = pane === 'surface' && fishMapKey === v.map._key;
     if (camera) camera.updateMatrixWorld();
     placeAgents(v, pane, now, camera, viewportHeight, showRobotGoal);
@@ -1909,12 +1929,24 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       : { x: hit.instanceId % W, y: (hit.instanceId / W) | 0 };
   }
   return {
+    undoEdit,
     active: () => app.enabled, selected: chosenAgent, engine: null, encounterView: () => null,
+    beginPaint(ray){
+      if(app.tab!=='build'||app.view!=='surface'||!['water-brush','land-brush'].includes(tool))return false;
+      const cell=pickCell(ray,V.E,'surface');if(!cell)return false;
+      stroke={base:V.E.map,points:[],result:null};app.paintActive=true;updateStroke(cell);return true;
+    },
+    updatePaint(ray){if(!stroke)return false;const cell=pickCell(ray,V.E,'surface');if(cell)updateStroke(cell);return true;},
+    endPaint(ray){
+      if(!stroke)return false;const cell=ray&&pickCell(ray,V.E,'surface');if(cell)updateStroke(cell);
+      const result=stroke.result;cancelPaint();if(result?.changed)commitEdit(result.map);return true;
+    },
+    cancelPaint,
     followRobot() {
       if (app.tab === 'build') return null;
       const robots = V.S.sim.robots;
       const robot = robots.find(agent => agent.id === app.selected)
-        || robots.find(agent => agent.id === $('distanceRobot').value)
+        || robots.find(agent => agent.id === $('distanceAgent').value)
         || robots[0];
       app.followRobot = robot?.id ?? null;
       if (robot) setView('surface');
@@ -1922,9 +1954,9 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     },
     stopFollowing() { app.followRobot = null; },
     hover(ray) {
-      if (app.tab !== 'build' || app.view !== 'surface' || !newBuildingRole()) return;
+      if(app.tab!=='build'||app.view!=='surface'||(!newBuildingRole()&&tool!=='bridge'))return;
       const cell = ray && pickCell(ray, V.E, 'surface');
-      if (cell) previewPlacement(cell.x, cell.y);
+      if(cell){if(tool==='bridge')previewBridge(cell.x,cell.y);else previewPlacement(cell.x,cell.y);}
       else if (placement) clearPlacement();
     },
     frame(now, dt) {
@@ -1935,12 +1967,12 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
         if (v.sim.done) { app.running = false; control(); }
       }
       if (now - slowAt > 250) { slowAt = now; for (const { v } of panes()) { syncSlow(v); v.overlayLayer = app.layer; } }
-      if (now - uiAt > 300) { uiAt = now; if (app.tab !== 'build') refreshSim(); else drawHeatmaps(); control(); }
+      if (now - uiAt > 300) { uiAt = now; if (app.tab !== 'build') refreshSim(); else drawHeatmaps(); control(); syncDockButtons(); }
       updateToasts(now);
       return { agent: chosenAgent(), closeup: null };
     },
     render(renderer, scene, camera) {
-      drawBuildingThumbnails(renderer);
+      drawBuildingThumbnails(renderer);comparison.refreshArtwork(renderer);
       const [{v,pane}]=panes();comparison.renderer=renderer;comparison.scene=scene;if(v.key==='S')comparison.capture(renderer,scene);pass(v,pane,lastNow,camera);sizePlaceLabels(v,pane,camera,host.clientHeight,T.MathUtils.clamp(host.clientWidth / 65,7.5,9.5));renderer.render(scene,camera);unpass(pane);
     },
     hide() { labRoot.visible = false; applyTown(null); lightTown(true); },
@@ -1951,7 +1983,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       try {
         if (app.tab !== 'build') {
           const hits = ray.intersectObjects([...v.models.values()].map(m => m.model).filter(m => m.visible), true);
-          if (hits.length) { let o = hits[0].object; while (o && !o.userData.agentId) o = o.parent; if (o) { app.selected = o.userData.agentId; app.selPane = pane; app.cell = null; return true; } }
+          if (hits.length) { let o = hits[0].object; while (o && !o.userData.agentId) o = o.parent; if (o) { app.selected = o.userData.agentId; app.selPane = pane; app.cell = null;$('distanceAgent').value=app.selected;distanceStamp='';showDistances(v,pane,lastNow+101);return true; } }
         }
         cell = pickCell(ray, v, pane);
         if (!cell) return false;

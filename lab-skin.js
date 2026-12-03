@@ -11,11 +11,7 @@ const NS = 'http://www.w3.org/2000/svg';
 
 /* ============================== 1. glass UI ============================== */
 function installFonts() {
-  if (document.getElementById('labSkinFonts')) return;
-  for (const href of ['https://fonts.googleapis.com', 'https://fonts.gstatic.com']) { const l = document.createElement('link'); l.rel = 'preconnect'; l.href = href; if (href.includes('gstatic')) l.crossOrigin = ''; document.head.appendChild(l); }
-  const link = document.createElement('link'); link.id = 'labSkinFonts'; link.rel = 'stylesheet';
-  link.href = 'https://fonts.googleapis.com/css2?family=Unbounded:wght@300;500;700;900&family=Space+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap';
-  document.head.appendChild(link);
+  // Bundled and preloaded by index.html: works offline and on GitHub Pages.
 }
 const CSS = `
 body.lab-mode{--ink:${INK};--ink2:${INK2};--muted:${MUTED};--glass:linear-gradient(158deg,rgba(255,255,255,.62),rgba(226,236,252,.34) 55%,rgba(214,228,250,.42));
@@ -112,12 +108,200 @@ body.lab-mode header #play,.lab-panel .primary-btn,.lab-map-controls .seg button
 .lab-build input[type=checkbox]:checked{background:linear-gradient(160deg,#2b5bab,${INK})!important}.lab-build input[type=checkbox]:checked::after{left:15px}
 @media(max-width:760px){.lab-skin-logo{display:none}.perf-grid{grid-template-columns:1fr;gap:4px}.perf-orbit{width:96px;height:96px;margin:auto}.perf-big{font-size:22px}.perf-legend{grid-template-columns:1fr}.tug-row em{display:none}}
 `;
+// Nine-slice SVG keeps every corner step and border stroke at an integer CSS pixel size.
+const FRAME_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" shape-rendering="crispEdges"><path fill="#344f68" fill-rule="evenodd" d="M12 0H28V3H33V6H37V11H40V29H37V34H33V37H28V40H12V37H7V34H3V29H0V11H3V6H7V3H12Z M13 2H27V5H32V8H35V12H38V28H35V32H32V35H27V38H13V35H8V32H5V28H2V12H5V8H8V5H13Z"/><path fill="none" stroke="#d9e5d9" stroke-width="1" d="M14 3H26V6H31V9H34V13H37V27H34V31H31V34H26V37H14V34H9V31H6V27H3V13H6V9H9V6H14Z"/></svg>`;
+const FRAME_URL = 'url("data:image/svg+xml,' + encodeURIComponent(FRAME_SVG) + '")';
+const PIXEL_CSS = `
+@font-face{font-family:'Jersey 25';font-style:normal;font-weight:400;font-display:swap;src:url('assets/fonts/jersey-25-latin.woff2') format('woff2'),url('https://fonts.gstatic.com/s/jersey25/v4/ll8-K2eeXj2tAs6F9BX4IIoN.woff2') format('woff2')}
+body.lab-mode{--ink:#34475e;--ink2:#435f79;--muted:#566b80;--glass:#fff9e9;--hair:#667c9a;--edge:#344f68;--display:'Jersey 25',monospace;--text:'Jersey 25',monospace;--mono:'Jersey 25',monospace;background:#d8eaf7;font-family:'Jersey 25',monospace!important;font-size:18px}
+body.lab-mode *,body.lab-mode input,body.lab-mode button,body.lab-mode select{font-family:'Jersey 25',monospace!important;font-synthesis:none;font-weight:400!important}
+body.lab-mode .lab-panel,body.lab-mode .lab-performance{
+ background:linear-gradient(#b1e5df 0 53px,#65b5b5 53px 56px,#fff9e9 56px)!important;border:14px solid transparent!important;border-image-source:${FRAME_URL}!important;border-image-slice:14 fill!important;border-image-width:14px!important;border-image-repeat:stretch!important;border-radius:0!important;box-shadow:none!important;padding:12px 12px 14px!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;isolation:isolate;overflow-x:hidden}
+body.lab-mode .lab-panel,body.lab-mode .lab-performance,body.lab-mode .lab-heat-card,body.lab-mode .compare-card,body.lab-mode .town-card{clip-path:polygon(12px 0,calc(100% - 12px) 0,calc(100% - 12px) 3px,calc(100% - 7px) 3px,calc(100% - 7px) 6px,calc(100% - 3px) 6px,calc(100% - 3px) 11px,100% 11px,100% calc(100% - 11px),calc(100% - 3px) calc(100% - 11px),calc(100% - 3px) calc(100% - 6px),calc(100% - 7px) calc(100% - 6px),calc(100% - 7px) calc(100% - 3px),calc(100% - 12px) calc(100% - 3px),calc(100% - 12px) 100%,12px 100%,12px calc(100% - 3px),7px calc(100% - 3px),7px calc(100% - 6px),3px calc(100% - 6px),3px calc(100% - 11px),0 calc(100% - 11px),0 11px,3px 11px,3px 6px,7px 6px,7px 3px,12px 3px)}
+body.lab-mode .lab-panel::before,body.lab-mode .lab-performance::before{display:none!important}
+body.lab-mode .lab-heading,body.lab-mode .lab-performance-heading{isolation:isolate;position:relative;margin:-12px -12px 14px!important;min-height:44px;padding:10px 15px 8px!important;gap:8px;overflow:visible}
+body.lab-mode .lab-heading::before,body.lab-mode .lab-performance-heading::before{
+ content:'';position:absolute;z-index:-1;inset:0;background:linear-gradient(90deg,#b1e5df,#98dbd7);border-bottom:3px solid #65b5b5;pointer-events:none;
+ clip-path:polygon(10px 0,calc(100% - 10px) 0,calc(100% - 10px) 3px,calc(100% - 5px) 3px,calc(100% - 5px) 7px,100% 7px,100% 100%,0 100%,0 7px,5px 7px,5px 3px,10px 3px)}
+body.lab-mode .lab-heading h3{font-size:27px!important;line-height:1!important;letter-spacing:.035em!important;text-transform:uppercase;margin:0!important;color:#31445f!important}
+body.lab-mode .lab-heading h3::after{display:none!important}
+body.lab-mode .lab-heading h3::before{content:'';display:inline-block;width:14px;height:13px;vertical-align:0;margin-right:9px;background:linear-gradient(#344f68,#344f68) 4px 0/7px 2px no-repeat,linear-gradient(#344f68,#344f68) 2px 2px/2px 4px no-repeat,linear-gradient(#344f68,#344f68) 11px 2px/2px 4px no-repeat,linear-gradient(#344f68,#344f68) 0 5px/14px 2px no-repeat,linear-gradient(#344f68,#344f68) 0 5px/2px 8px no-repeat,linear-gradient(#344f68,#344f68) 12px 5px/2px 8px no-repeat,linear-gradient(#344f68,#344f68) 0 11px/14px 2px no-repeat}
+body.lab-mode .lab-panel h4,body.lab-mode .lab-heat-card h4{font-size:22px!important;letter-spacing:.025em!important;text-transform:uppercase!important;color:#34475e!important}
+body.lab-mode .lab-performance .lab-kicker{font-size:19px!important;letter-spacing:.03em!important;color:#31445f!important}
+body.lab-mode .lab-performance-heading:has(details[open]){flex-wrap:wrap}
+body.lab-mode .lab-performance details[open]{flex-basis:100%}
+body.lab-mode .lab-performance .lab-order-popover{position:static!important;width:100%!important;max-height:230px;overflow:auto;margin-top:8px}
+body.lab-mode .lab-performance summary{font-size:15px!important;letter-spacing:.01em!important;color:#34475e!important}
+body.lab-mode .lab-panel p,body.lab-mode .lab-panel label,body.lab-mode .lab-row label,body.lab-mode .lab-lin,body.lab-mode .lab-orders,body.lab-mode .compare-detail,body.lab-mode .compare-meta,body.lab-mode .compare-state{font-size:17px!important;letter-spacing:0!important;line-height:1.25!important;color:#435970}
+body.lab-mode #distanceAgentValue{font-size:20px!important;line-height:1.25!important}
+body.lab-mode .lab-kicker,body.lab-mode .lab-heat-card h4 small{font-size:14px!important;letter-spacing:.06em!important;color:#526b80!important}
+body.lab-mode .lab-panel button,body.lab-mode .lab-panel input,body.lab-mode .lab-panel select,body.lab-mode header button,body.lab-mode header select,body.lab-mode .lab-map-controls button,body.lab-mode .lab-map-controls select{
+ border-radius:0!important;border:2px solid #55748a!important;background:#fffbef!important;box-shadow:inset 1px 1px #fff,1px 2px 0 #b1c3c6!important;font-size:18px!important;line-height:1.1!important;letter-spacing:.02em!important;min-height:30px}
+body.lab-mode .lab-panel button[aria-pressed=true],body.lab-mode .lab-tabs button[aria-selected=true],body.lab-mode #labView button[aria-pressed=true],body.lab-mode #play{background:#a3dfcc!important;color:#2f584d!important;border-color:#507f73!important}
+body.lab-mode .lab-tabs,body.lab-mode .lab-map-controls .seg{border-radius:0!important;background:#dce8df!important;box-shadow:none!important}
+body.lab-mode .lab-heat-card,body.lab-mode .compare-card,body.lab-mode .town-card{
+ background:linear-gradient(#b1e5df 0 53px,#65b5b5 53px 56px,#fff9e9 56px)!important;border:14px solid transparent!important;border-image-source:${FRAME_URL}!important;border-image-slice:14 fill!important;border-image-width:14px!important;border-image-repeat:stretch!important;border-radius:0!important;box-shadow:none!important;padding:8px!important;margin-bottom:14px!important;isolation:isolate}
+body.lab-mode .lab-heat-card h4,body.lab-mode .compare-card h4,body.lab-mode .town-card .tc-name{position:relative;isolation:isolate;background:#b1e5df!important;border-bottom:2px solid #65b5b5;margin:-8px -8px 12px!important;padding:6px 8px!important;line-height:1.15!important;min-height:28px;letter-spacing:.02em!important;font-size:22px!important;text-transform:uppercase}
+body.lab-mode .town-card .tc-sub,body.lab-mode .tc-chip span{font-size:14px!important;letter-spacing:.02em!important}
+body.lab-mode .tc-chip b{font-size:23px!important}
+body.lab-mode .tc-chip,body.lab-mode .crowd,body.lab-mode .compare-preview,body.lab-mode .lab-model-cards button,body.lab-mode .lab-model-cards canvas{border-radius:0!important}
+body.lab-mode .perf-big{font-size:44px!important;letter-spacing:0!important}
+body.lab-mode .perf-legend,body.lab-mode .perf-legend strong,body.lab-mode .perf-sub small,body.lab-mode .perf-big+small,body.lab-mode .tug-row em,body.lab-mode .tug-row{font-size:16px!important;letter-spacing:.01em!important}
+body.lab-mode .perf-sub strong,body.lab-mode .tug-row strong{font-size:24px!important}
+body.lab-mode header .controls,body.lab-mode .lab-map-controls,body.lab-mode .lab-toast,body.lab-mode .game-top button,body.lab-mode .lab-skin-logo{background:#fff9e9!important;border:2px solid #55748a!important;border-radius:0!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:2px 2px 0 #a2bac7!important}
+body.lab-mode .lab-skin-logo b{font-size:28px!important;letter-spacing:.01em!important}
+body.lab-mode .lab-skin-logo b i{-webkit-text-stroke:0;color:inherit!important}
+body.lab-mode .lab-skin-logo small{font-size:12px!important;letter-spacing:.1em!important}
+body.lab-mode .lab-toast,body.lab-mode .game-top button{font-size:18px!important}
+body.lab-mode #map canvas{image-rendering:auto!important;filter:none!important}
+body.lab-mode .lab-model-cards canvas,body.lab-mode .crowd img{image-rendering:pixelated!important}
+body.lab-mode .lab-panel.collapsed.lab-memory{width:88px!important;padding:8px!important}
+body.lab-mode .lab-panel.collapsed.lab-memory .lab-heading{margin:0!important;padding:0!important}
+body.lab-mode .lab-panel.collapsed.lab-memory .lab-heading::before{display:none}
+@media(max-width:760px){body.lab-mode .lab-panel,body.lab-mode .lab-performance{padding:8px!important}body.lab-mode .lab-heading,body.lab-mode .lab-performance-heading{margin:-8px -8px 10px!important;padding:10px 12px 8px!important}body.lab-mode .lab-heading h3{font-size:21px!important}body.lab-mode .lab-panel button,body.lab-mode .lab-panel input,body.lab-mode .lab-panel select{font-size:16px!important}body.lab-mode .lab-heading .lab-kicker{display:none}body.lab-mode .lab-performance .lab-kicker{font-size:16px!important}body.lab-mode .perf-legend,body.lab-mode .perf-legend strong,body.lab-mode .tug-row em{font-size:13px!important}}
+`;
+const LAYOUT_CSS = `
+body.lab-mode{--lab-build-width:clamp(270px,22vw,340px);--lab-rail-width:clamp(300px,26vw,410px);--lab-left:calc(var(--lab-build-width) + 32px);--lab-right:calc(var(--lab-rail-width) + 32px)}
+body.lab-mode .lab-panel{display:flex;flex-direction:column;overflow:hidden!important;min-height:0;min-width:0}
+body.lab-mode .lab-panel[hidden]{display:none!important}
+body.lab-mode #labBuildPanel{left:16px;top:88px;bottom:16px;height:auto;width:var(--lab-build-width);max-height:none!important}
+body.lab-mode .lab-heading{flex:none;min-height:44px;align-items:center;flex-wrap:wrap;margin:-12px -12px 10px!important;padding:8px 12px!important}
+body.lab-mode .lab-build-actions{flex:none;border-top:2px solid #9bc6bd;margin:8px 0 0!important;padding-top:8px;gap:7px}
+body.lab-mode .lab-build-actions #bSave{flex:1;min-width:0;white-space:normal}
+
+body.lab-mode #map{touch-action:none}
+body.lab-mode .lab-panel-scroll{min-height:0;min-width:0;flex:1;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:0 1px 10px}
+body.lab-mode .lab-panel-scroll .town-card{margin-top:0!important}
+body.lab-mode .lab-right-rail{position:fixed;top:16px;right:16px;bottom:16px;width:var(--lab-rail-width);height:auto;display:flex;flex-direction:column;gap:12px;min-height:0}
+body.lab-mode .lab-right-rail>.lab-performance{position:relative;flex:none;display:flex;flex-direction:column;min-height:0;max-height:38dvh;width:100%;overflow:hidden!important}
+body.lab-mode .lab-performance-heading{flex:none;flex-wrap:wrap;min-height:40px;margin:-12px -12px 8px!important;padding:8px 12px!important}
+body.lab-mode .lab-perf-body{min-height:0;overflow:auto;overscroll-behavior:contain}
+body.lab-mode .lab-right-rail>.lab-memory{position:relative;top:auto;right:auto;bottom:auto;flex:1;width:100%;min-height:0;max-height:none!important}
+body.lab-mode .lab-panel.collapsed.lab-memory{flex:none;width:100%!important;min-height:58px}
+body.lab-mode .lab-panel.collapsed.lab-memory .lab-panel-scroll{display:none}
+body.lab-mode .lab-panel.collapsed.lab-memory .lab-heading{justify-content:flex-end}
+body.lab-mode .lab-tabs{position:sticky;top:0;z-index:4;flex:none;gap:4px;background:#fff9e9!important;margin:0 0 12px;padding:3px 0 6px}
+body.lab-mode .lab-tabs button{min-width:0;white-space:normal}
+body.lab-mode .lab-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:100%}
+body.lab-mode .lab-row label{min-width:0;flex-wrap:wrap;gap:5px}
+body.lab-mode input,body.lab-mode select{max-width:100%;min-width:0}
+body.lab-mode .lab-count-row{grid-template-columns:minmax(0,1fr) 28px 42px 28px!important;gap:5px!important}
+body.lab-mode .lab-count-row:has(>img){grid-template-columns:20px minmax(0,1fr) 28px 42px 28px!important}
+body.lab-mode .lab-count-row label{min-width:0;font-size:17px!important;overflow-wrap:anywhere}
+body.lab-mode .lab-count-row input{width:100%;text-align:center;padding:3px!important}
+body.lab-mode .lab-model-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;min-width:0}
+body.lab-mode .lab-model-cards button{min-width:0;padding:4px!important;display:flex;flex-direction:column;align-items:center;gap:5px;white-space:normal;font-size:16px!important}
+body.lab-mode .lab-model-cards canvas{width:100%;height:auto;display:block}
+body.lab-mode .lab-model-cards span{max-width:100%;overflow-wrap:anywhere}
+body.lab-mode .lab-tools{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+body.lab-mode .lab-build .lab-tools button{white-space:normal!important;min-width:0;font-size:16px!important;padding:7px!important;justify-content:center}
+body.lab-mode .tc-chips{grid-template-columns:repeat(3,minmax(0,1fr))}
+body.lab-mode .tc-chip{min-width:0}
+body.lab-mode .lab-heading h3{font-size:25px!important;min-width:0}
+body.lab-mode .lab-heading .lab-kicker{font-size:12px!important;letter-spacing:.03em!important}
+body.lab-mode .perf-grid{grid-template-columns:minmax(80px,110px) minmax(0,1fr);gap:8px}
+body.lab-mode .perf-orbit{width:100%;height:auto;max-height:110px}
+body.lab-mode .perf-legend{grid-template-columns:1fr;gap:3px}
+body.lab-mode .tug-track .knot{display:none}
+body.lab-mode .tug-row em{flex-wrap:wrap;gap:4px;letter-spacing:0!important;font-size:14px!important}
+body.lab-mode .lab-map-controls{left:calc(var(--lab-left) + 8px);top:88px;width:190px}
+body.lab-mode .lab-panel-scroll,body.lab-mode .lab-perf-body,body.lab-mode .lab-orders,body.lab-mode .lab-order-popover{scrollbar-width:none;-ms-overflow-style:none}
+body.lab-mode ::-webkit-scrollbar{width:0!important;height:0!important;display:none}
+body.lab-mode .lab-heat-card h4{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;justify-content:space-between}
+body.lab-mode .lab-heat-card{min-width:0}
+body.lab-mode .lab-heat-card canvas{width:100%;max-width:100%}
+body.lab-mode #editStatus{font-size:16px!important;color:#9c4f45}
+@media(max-width:1000px) and (min-width:761px){body.lab-mode{--lab-build-width:250px;--lab-rail-width:280px}body.lab-mode .lab-right-rail{top:88px}body.lab-mode .lab-map-controls{width:170px}body.lab-mode .lab-panel{padding:8px!important}body.lab-mode .lab-heading{margin:-8px -8px 10px!important}body.lab-mode .lab-heading .lab-kicker{display:none}body.lab-mode .lab-heading h3{font-size:22px!important}body.lab-mode .lab-model-cards{grid-template-columns:1fr}body.lab-mode .lab-model-cards button{flex-direction:row}body.lab-mode .lab-model-cards canvas{width:66px}}
+@media(max-width:760px){body.lab-mode{--lab-left:0px;--lab-right:0px}body.lab-mode #labBuildPanel{left:8px;top:auto;bottom:8px;width:calc(50vw - 12px);height:38dvh}body.lab-mode .lab-right-rail{right:8px;top:auto;bottom:8px;width:calc(50vw - 12px);height:38dvh}body.lab-mode .lab-right-rail>.lab-performance{max-height:15dvh}body.lab-mode .lab-heading h3{font-size:18px!important}body.lab-mode .lab-heading h3::before{display:none}body.lab-mode .lab-heading .lab-kicker{display:none}body.lab-mode .lab-model-cards{grid-template-columns:1fr}body.lab-mode .lab-model-cards button{flex-direction:row}body.lab-mode .lab-model-cards canvas{width:46px}body.lab-mode .lab-count-row,body.lab-mode .lab-count-row:has(>img){grid-template-columns:minmax(0,1fr) 22px 30px 22px!important;gap:2px!important}body.lab-mode .lab-count-row>img{display:none}body.lab-mode .lab-tools{grid-template-columns:1fr}body.lab-mode .lab-map-controls{left:8px;top:76px;width:165px}body.lab-mode .lab-heading{padding:6px!important;min-height:34px}body.lab-mode .lab-heading button{font-size:14px!important;min-height:24px}body.lab-mode .perf-grid{grid-template-columns:1fr}body.lab-mode .perf-orbit{display:none}}
+`;
+// Frames are overlays, so header colour starts at the actual top edge, including the cut corners.
+const FINAL_UI_CSS = `
+body.lab-mode .lab-panel,body.lab-mode .lab-performance,body.lab-mode .lab-heat-card,body.lab-mode .compare-card,body.lab-mode .town-card{
+ border:0!important;border-image:none!important;border-radius:0!important;background:#fff9e9!important;padding:0!important;box-shadow:none!important;isolation:isolate}
+body.lab-mode .lab-panel::after,body.lab-mode .lab-performance::after,body.lab-mode .lab-heat-card::after,body.lab-mode .compare-card::after,body.lab-mode .town-card::after{
+ content:'';position:absolute;inset:0;z-index:20;pointer-events:none;border:14px solid transparent;border-image-source:${FRAME_URL};border-image-slice:14;border-image-width:14px;border-image-repeat:stretch}
+body.lab-mode .lab-heading,body.lab-mode .lab-performance-heading{
+ background:#b1e5df!important;border:0!important;margin:0!important;padding:14px 18px 11px!important;min-height:48px;flex:none;position:relative;overflow:visible}
+body.lab-mode .lab-heading::before,body.lab-mode .lab-performance-heading::before{display:none!important}
+body.lab-mode .lab-heading h3,body.lab-mode .lab-performance-heading .lab-kicker{border:0!important;text-decoration:none!important;margin:0!important}
+body.lab-mode .lab-panel-scroll,body.lab-mode .lab-perf-body{padding:12px 14px 16px!important}
+body.lab-mode .lab-heat-card,body.lab-mode .compare-card,body.lab-mode .town-card{position:relative}
+body.lab-mode .lab-heat-card h4,body.lab-mode .compare-card h4,body.lab-mode .town-card .tc-name{
+ background:#b1e5df!important;border:0!important;text-decoration:none!important;margin:0!important;padding:13px 16px 10px!important;min-height:40px;line-height:1.15!important}
+body.lab-mode .tc-sub{margin:8px 16px 0!important;line-height:1.3!important}
+body.lab-mode .tc-chips{padding:8px 14px 16px;gap:5px}
+body.lab-mode .lab-heat-card>canvas{width:calc(100% - 28px)!important;margin:10px 14px 14px!important}
+body.lab-mode #labDistances>p,body.lab-mode #labDistances>div{margin:8px 14px!important}
+body.lab-mode #labDistances{padding-bottom:10px!important}
+body.lab-mode .compare-card>*:not(h4){margin-left:14px!important;margin-right:14px!important}
+body.lab-mode .compare-card>button{width:calc(100% - 28px)!important;margin-bottom:14px!important}
+body.lab-mode .lab-build-actions{margin:0 14px 14px!important;padding-top:9px}
+body.lab-mode .lab-surface-tools [data-group="g"]{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:1fr 1fr;gap:8px;align-items:stretch}
+body.lab-mode [data-group="g"]>[data-tool="water-brush"]{grid-column:1;grid-row:1}
+body.lab-mode [data-group="g"]>[data-tool="land-brush"]{grid-column:1;grid-row:2}
+body.lab-mode .lab-build [data-group="g"]>.lab-water-bridge{grid-column:2;grid-row:1 / span 2;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:5px!important;min-height:100px}
+body.lab-mode .lab-water-bridge canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
+body.lab-mode .lab-water-bridge span{font-size:18px}
+body.lab-mode .lab-map-controls{width:248px!important;box-sizing:border-box;padding:12px!important;overflow:visible!important}
+body.lab-mode #labView{display:grid!important;grid-template-columns:.8fr 1.2fr;gap:4px;width:100%;min-width:0;border:0!important;overflow:visible!important;padding:0!important}
+body.lab-mode #labView button{display:block;width:100%;min-width:0!important;padding:8px 4px!important;font-size:18px!important;white-space:nowrap;letter-spacing:0!important;box-sizing:border-box}
+body.lab-mode .lab-map-controls label{display:block;margin-top:10px;font-size:15px!important;letter-spacing:.04em!important}
+body.lab-mode .lab-map-controls select{display:block;width:100%;margin-top:5px;box-sizing:border-box}
+body.lab-mode #labOrdersPanel{position:fixed;right:calc(var(--lab-rail-width) + 28px);left:auto;top:16px;bottom:auto;width:clamp(220px,19vw,290px);max-height:32dvh;z-index:11;display:flex;flex-direction:column}
+body.lab-mode #labOrdersPanel .lab-orders{display:grid;gap:10px}
+body.lab-mode #labOrdersPanel .lab-order{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;padding-bottom:8px;border-bottom:1px solid #c8d7ce}
+body.lab-mode #labOrdersPanel .lab-order>span:first-child{grid-column:1 / -1;overflow-wrap:anywhere;line-height:1.25}
+body.lab-mode #labOrdersPanel .lab-order .b{height:7px;min-width:0;align-self:center}
+body.lab-mode #labOrdersPanel .lab-order .t{font-size:18px}
+body.lab-mode #labOrdersPanel #labFoot{font-size:14px!important;line-height:1.3!important;margin:10px 0 0}
+body.lab-mode .lab-panel.collapsed.lab-memory{padding:0!important}
+body.lab-mode .lab-panel.collapsed.lab-memory .lab-heading{padding:12px 16px!important;margin:0!important}
+@media(max-width:1200px) and (min-width:761px){body.lab-mode .lab-map-controls{top:calc(32dvh + 28px)!important;width:236px!important}body.lab-mode #labOrdersPanel{top:16px!important}}
+@media(max-width:760px){body.lab-mode .lab-heading,body.lab-mode .lab-performance-heading{padding:12px 14px 9px!important}body.lab-mode .lab-panel-scroll,body.lab-mode .lab-perf-body{padding:8px 10px 12px!important}body.lab-mode .lab-map-controls{width:228px!important;top:76px!important}body.lab-mode #labView button{font-size:17px!important}body.lab-mode #labOrdersPanel{top:8px;right:8px;width:calc(50vw - 12px);max-height:22dvh}body.lab-mode #labOrdersPanel .lab-heading h3{font-size:20px!important}}
+`;
+const DOCK_CSS = `
+@media(min-width:761px){body.lab-mode{--lab-build-width:clamp(230px,19vw,280px);--lab-rail-width:clamp(260px,22vw,330px)}body.lab-mode #labOrdersPanel{width:clamp(200px,16vw,240px)}body.lab-mode.lab-build-hidden{--lab-left:24px}}
+body.lab-mode .lab-dock-arrow{position:fixed;z-index:40;width:24px;min-width:24px;height:34px;min-height:34px;padding:0!important;display:grid;place-items:center;font-family:'Jersey 25',monospace!important;font-size:29px!important;line-height:1!important;background:#b1e5df!important;color:#344f68!important;border:2px solid #344f68!important;border-radius:0!important;box-shadow:none!important;cursor:pointer}
+body.lab-mode .lab-dock-arrow:hover{background:#d3f3e9!important}
+body.lab-mode .lab-right-rail{pointer-events:none}
+body.lab-mode .lab-right-rail>.lab-panel,body.lab-mode .lab-right-rail>.lab-performance{pointer-events:auto}
+body.lab-mode .lab-side-hidden{pointer-events:none!important}
+body.lab-mode .lab-heading h3{font-size:23px!important}
+body.lab-mode .lab-heading .lab-kicker{display:none}
+body.lab-mode .lab-tabs button{font-size:17px!important}
+body.lab-mode .compare-glyph{flex-wrap:wrap;padding:8px 0}
+body.lab-mode .compare-glyph dl{min-width:0}
+body.lab-mode .compare-glyph svg{max-width:80px}
+`;
+const EDIT_FLOW_CSS = `
+body.lab-mode .lab-order-volume{display:grid!important;grid-template-columns:minmax(0,1fr) 28px 42px 28px!important;align-items:center;margin:12px 0;gap:5px!important}
+body.lab-mode .lab-order-volume label{font-size:17px!important;text-transform:uppercase}
+body.lab-mode #orderRate{display:block;border:2px solid #55748a;background:#fff9eb;box-shadow:1px 2px #b1c4c4;text-align:center;font-size:20px;line-height:30px}
+body.lab-mode .tc-chips{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+body.lab-mode .agent-battery{display:flex;flex-direction:column;gap:4px;margin-top:6px;font-size:17px}
+body.lab-mode .agent-battery progress{width:100%;height:12px;accent-color:#9ad3aa;border:2px solid #344f68;border-radius:0;background:#d3d4cc}
+body.lab-mode .agent-battery progress::-webkit-progress-bar{background:#d3d4cc}
+body.lab-mode .agent-battery progress::-webkit-progress-value{background:#9ad3aa;border-right:2px solid #344f68}
+
+body.lab-mode [data-edit-only]{display:none!important}
+body.lab-mode.lab-editing [data-edit-only]{display:block!important}
+body.lab-mode #labBuildPanel>.lab-build-actions{display:none!important}
+body.lab-mode.lab-editing #labBuildPanel>.lab-build-actions{display:flex!important;border:0!important}
+body.lab-mode .lab-build-actions #bSave{width:100%;flex:1;min-height:38px}
+body.lab-mode header .controls #play,body.lab-mode .lab-panel #bSave{background:#9ad3aa!important;color:#244c35!important;border-color:#507b5b!important;box-shadow:inset 1px 1px #c9efd0,1px 2px 0 #739980!important}
+body.lab-mode .lab-panel #labEdit{min-width:65px}
+body.lab-mode .lab-skin-logo b{font-size:23px!important}
+body.lab-mode .lab-skin-logo small{font-size:11px!important;letter-spacing:.05em!important}
+@media(min-width:761px){body.lab-mode{--lab-rail-width:clamp(235px,19vw,285px)}body.lab-mode #labOrdersPanel{width:clamp(180px,14vw,210px)}}
+body.lab-mode .lab-heading h3{font-size:21px!important}
+body.lab-mode .lab-tabs button{font-size:16px!important;padding-left:3px!important;padding-right:3px!important}
+`;
 function installStyle(logoHtml) {
   installFonts();
-  const style = document.createElement('style'); style.id = 'labSkinStyle'; style.textContent = CSS; document.head.appendChild(style);
+  const style = document.createElement('style'); style.id = 'labSkinStyle'; style.textContent = CSS + PIXEL_CSS + LAYOUT_CSS + FINAL_UI_CSS + DOCK_CSS + EDIT_FLOW_CSS; document.head.appendChild(style);
   if (!document.querySelector('.lab-skin-logo')) {
-    const logo = document.createElement('div'); logo.className = 'lab-skin-logo'; logo.setAttribute('aria-label', 'Bluehaven Environment Lab');
-    logo.innerHTML = logoMark() + '<div><b>BLUE<i>haven</i></b><small>environment lab</small></div>'; document.body.appendChild(logo);
+    const logo = document.createElement('div'); logo.className = 'lab-skin-logo'; logo.setAttribute('aria-label', 'Delivery Bots · Robot Delivery Simulator');
+    logo.innerHTML = logoMark() + '<div><b>DELIVERY BOTS</b><small>robot delivery simulator</small></div>'; document.body.appendChild(logo);
   }
 }
 function logoMark() { // three stacked glass slabs with a tunnel running underneath
@@ -226,9 +410,9 @@ function buildContext(T, map, opts) {
 
 /* ============================== 3. data graphics ============================== */
 function el(tag, attrs = {}, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
-const PERF_HTML = `<div class="lab-performance-heading"><span class="lab-kicker">performance · order orbit</span><details><summary>Orders &amp; status</summary><div class="lab-order-popover"><div id="labOrders" class="lab-orders"></div><p id="labFoot"></p></div></details></div>
+const PERF_HTML = `<div class="lab-performance-heading"><span class="lab-kicker">Performance</span></div>
   <div class="perf-grid">
-    <svg class="perf-orbit" id="perfOrbit" viewBox="-70 -70 140 140" role="img" aria-label="Order orbit: each petal is a finished order, dots are open orders counting down"></svg>
+    <svg class="perf-orbit" id="perfOrbit" viewBox="-70 -70 140 140" role="img" aria-label="Order outcomes and active countdowns"></svg>
     <div>
       <div class="perf-big" id="mSr">—</div><small>delivery success</small>
       <div class="perf-sub"><strong id="mAv">—</strong><small>avg delivery</small></div>
@@ -374,15 +558,15 @@ const SPRITE = { robot: 'dog', person: 'person', rat: 'rat' };
 function enhanceBuild(panel) {
   if (panel.querySelector('.town-card')) return;
   const card = document.createElement('div'); card.className = 'town-card';
-  card.innerHTML = `<div class="tc-name" id="tcName">Bluehaven</div><div class="tc-sub" id="tcSub"></div>
+  card.innerHTML = `<div class="tc-name" id="tcName">Delivery City</div><div class="tc-sub" id="tcSub"></div>
     <div class="tc-chips">
-      <div class="tc-chip" title="Houses that can order">${ICONS.house}<b id="tcHouses">0</b><span>homes</span></div>
+      <div class="tc-chip" title="Buildings that can order">${ICONS.house}<b id="tcHouses">0</b><span>buildings</span></div>
       <div class="tc-chip" title="Restaurants, each with a rat nest underneath">${ICONS.restaurant}<b id="tcRest">0</b><span>kitchens</span></div>
-      <div class="tc-chip" title="Highest ground">${ICONS.hill}<b id="tcHill">0</b><span>m high</span></div>
-      <div class="tc-chip" title="Bridges over the river">${ICONS.river}<b id="tcBridges">0</b><span>bridges</span></div>
+      <div class="tc-chip" title="Bridges over the river">${ICONS.river}<b id="tcBridges">0</b><span>bridges</span></div><div class="tc-chip" title="Charging stations">⚡<b id="tcChargers">0</b><span>chargers</span></div>
     </div>`;
   panel.querySelector('.lab-heading').after(card);
   for (const row of panel.querySelectorAll('.lab-count-row')) {
+    if(!row.querySelector('input'))continue;
     const type = row.querySelector('input').id.replace('count-', ''), kind = SPRITE[type];
     if (!kind || !root.BluehavenPixels) continue;
     const img = new Image(); img.src = root.BluehavenPixels.icon(kind, 0, 0, type === 'robot'); img.alt = ''; row.prepend(img);
@@ -399,9 +583,8 @@ function updateBuild(v) {
   const panel = document.querySelector('.lab-build'); if (!panel || !v?.sim) return;
   decorateTools(panel);
   const m = v.map, sim = v.sim, set = (id, t) => { const e = document.getElementById(id); if (e && e.textContent !== String(t)) e.textContent = t; };
-  set('tcName', m.name || 'Bluehaven'); set('tcSub', (m.lineage || []).slice(-2).join(' → '));
-  set('tcHouses', sim.houses.length); set('tcRest', sim.restaurants.length);
-  set('tcHill', Math.round(Math.max(0, ...m.elev.filter((e, i) => m.surface[i] === 'road' || m.surface[i] === 'grass'))));
+  set('tcName', (m.name || 'Delivery City').replace(/Bluehaven/g,'Delivery City')); set('tcSub', (m.lineage || []).slice(-2).join(' → '));
+  set('tcChargers',sim.chargers.length);set('tcHouses', sim.houses.length); set('tcRest', sim.restaurants.length);
   const cols = [...new Set(m.surface.map((s, i) => s === 'bridge' ? i % m.w : -1).filter(x => x >= 0))].sort((a, b) => a - b);
   set('tcBridges', cols.filter((x, k) => k === 0 || x !== cols[k - 1] + 1).length); // runs of adjacent bridge columns
   for (const crowd of panel.querySelectorAll('.crowd')) {
