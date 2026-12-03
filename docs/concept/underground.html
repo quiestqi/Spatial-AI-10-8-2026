@@ -1,0 +1,143 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Bluehaven underground concept</title>
+<style>html,body{margin:0;background:#d4ebfa;overflow:hidden}canvas{display:block}</style></head><body><canvas id="c"></canvas>
+<script src="../../three.min.js"></script><script src="kit.js"></script><script>
+const T=THREE,{Builder}=Kit;
+const W=24,H=24,SC=2,PW=701,PH=561;
+const wx=x=>x-W/2+.5,wz=y=>y-H/2+.5;
+let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return (seed-1)/2147483646;};
+const hash=(x,y,k=0)=>{const h=Math.sin(x*127.1+y*311.7+k*74.7)*43758.5453;return h-Math.floor(h);};
+const key=(x,y)=>x+','+y;
+const cells=new Map();const kind=(x,y)=>cells.get(key(x,y))||'soil';const set=(x,y,k)=>cells.set(key(x,y),k);
+const isBorder=(x,y)=>x===0||y===0||x===W-1||y===H-1;
+// --- layout mirrors the surface concept: canal from the upper-left edge to the lower-right edge
+const river=[];const line=(a,b,c,d,f)=>{for(let y=Math.min(b,d);y<=Math.max(b,d);y++)for(let x=Math.min(a,c);x<=Math.max(a,c);x++)f(x,y);};
+for(const [a,b,c,d] of [[0,10,5,10],[5,10,5,13],[5,13,10,13],[10,13,10,16],[10,16,15,16],[15,16,15,18],[15,18,23,18]])line(a,b,c,d,(x,y)=>{if(!river.some(p=>p[0]===x&&p[1]===y))river.push([x,y]);set(x,y,'water');});
+const nests=[[4,3],[18,6],[6,19],[19,21]];
+for(const [x,y] of nests)line(x-1,y-1,x+1,y+1,(a,b)=>{if(!isBorder(a,b))set(a,b,'nest');});
+const holes=[[7,4],[17,9],[9,20],[21,20]];
+const tunnelPath=[[[4,4],[12,4]],[[12,4],[12,7]],[[12,7],[17,7]],[[17,7],[17,9]],[[5,19],[5,21]],[[5,21],[13,21]],[[13,21],[13,20]],[[13,20],[20,20]],[[20,20],[21,20]],[[3,3],[3,6]],[[3,6],[1,6]],[[18,5],[21,5]]];
+for(const [[a,b],[c,d]] of tunnelPath)line(a,b,c,d,(x,y)=>{if(kind(x,y)==='soil')set(x,y,'tunnel');});
+for(const [x,y] of holes)set(x,y,'hole');
+const foundations=[[9,1,2,2],[14,1,2,2],[20,2,2,2],[2,8,2,1],[8,7,2,2],[14,10,2,2],[19,11,2,2],[19,14,3,1],[2,13,2,2],[6,15,2,1],[11,18,2,1],[2,20,2,2],[15,22,2,1],[8,10,1,1]];
+for(const [x,y,w,d] of foundations)line(x,y,x+w-1,y+d-1,(a,b)=>{if(kind(a,b)==='soil')set(a,b,'found');});
+const rocks=[[11,10],[7,11],[21,8],[3,17],[17,13],[9,22],[16,3],[2,11],[21,12]];
+for(let x=0;x<W;x++)for(let y=0;y<H;y++)if(isBorder(x,y)&&kind(x,y)!=='water')set(x,y,'crust');
+
+const FLOOR=-.75,TUN=-1.05,NEST=-1.15,BED=-1.2,WATER=-.98;
+const C={grass:'#9ad9a6',grassDark:'#79c08d',grassLight:'#c3ecc6',top:'#b77c4f',soil:'#d4a26c',soilDark:'#c18f5c',trench:'#8e5e3c',trenchDark:'#7a4f33',deep:'#9b6844',deep2:'#86593a',rockBand:'#9ea4b3',bottom:'#6f4a31',stone:'#d4dae0',stone2:'#c2cad3',bed:'#a7b5c0',water:'#8fdcd6',waterLight:'#d9f6ef',found:'#ece5d8',foundBand:'#d6ccbb',pipe:'#a3cbe8',pipeJoint:'#7fa6c6',rock:'#a9b4c8',rockLight:'#c6cfdc',straw:'#e8c56f',strawDark:'#d1a94c',rat:'#9b9caf',ratDark:'#80819a',ratPink:'#f2a6b2',root:'#8b5a37',rootLight:'#a56d43',mushCap:'#ef8b7b',cream:'#fff4e0',crystal:'#9ee6ee',lamp:'#ffe49a',trunk:'#9a6a45',wood:'#a87b4c'};
+const S=new Builder(),G=new Builder(),beams=new Builder();
+function columnTop(x,y){const k=kind(x,y);return k==='crust'?0:k==='water'?BED:k==='tunnel'||k==='hole'?TUN:k==='nest'?NEST:FLOOR;}
+function bottomOf(x,y){return -2.45-.35*hash(x,y,3)-(isBorder(x,y)?.0:.2);}
+// --- columns with strata
+for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const k=kind(x,y),top=columnTop(x,y),bot=bottomOf(x,y),X=wx(x),Z=wz(y);
+  const bands=[[-1.55,bot,C.deep2],[-1.32,-1.55,hash(x,y,6)>.5?C.rockBand:'#b3b8c4'],[-.95,-1.32,C.deep],[top,-.95,C.soilDark]];
+  for(const [t,b,c] of bands){const tt=Math.min(t,top);if(tt>b+.001)S.box(X,b,Z,1,tt-b,1,c,{jitter:.05,seed:x*31+y});}
+  if(k==='crust'){S.box(X,-.16,Z,1,.16,1,C.grass,{flatTop:true,jitter:.06,seed:x+y*7});S.box(X,-.75,Z,1,.59,1,C.top,{jitter:.06,seed:x*3+y});}
+  else if(k==='soil')S.box(X,top-.04,Z,1,.04,1,hash(x,y)>.5?C.soil:'#d9a973',{flatTop:true});
+  else if(k==='tunnel'||k==='hole')S.box(X,top-.04,Z,1,.04,1,hash(x,y)>.5?C.trench:'#94633f',{flatTop:true});
+  else if(k==='nest')S.box(X,top-.04,Z,1,.04,1,C.trenchDark,{flatTop:true});
+  else if(k==='found')S.box(X,top-.04,Z,1,.04,1,C.soil,{flatTop:true});
+  else if(k==='water')S.box(X,top-.04,Z,1,.04,1,C.bed,{flatTop:true});
+}
+// stray pebbles and dug-up crumbs on the soil floor
+for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const k=kind(x,y);if(k!=='soil'&&k!=='tunnel')continue;const top=columnTop(x,y);
+  for(let n=0;n<3;n++){const h=hash(x,y,10+n);if(h>.2)continue;const px=wx(x)+(hash(x,y,20+n)-.5)*.8,pz=wz(y)+(hash(x,y,30+n)-.5)*.8;
+    S.box(px,top,pz,.09,.05,.09,k==='soil'?(n%2?'#bf8b57':'#e9c08f'):'#a77249');}}
+// outer cliff faces: speckles, embedded stones and grass dripping over the lip
+for(let t=0;t<W;t++)for(const [x,y,dx,dy] of [[W-1,t,1,0],[t,H-1,0,1]]){if(kind(x,y)==='water')continue;const X=wx(x)+dx*.5,Z=wz(y)+dy*.5;
+  for(let n=0;n<7;n++){const u=hash(x,y,100+n)-.5,yy=-.3-hash(x,y,110+n)*2.1;S.box(X+(dy?u:0),yy,Z+(dx?u:0),dx?.04:.12,.07,dy?.04:.12,yy<-1.3&&yy>-1.6?'#c5cad4':n%2?'#8a5a3a':'#c58f5e');}
+  for(let n=0;n<3;n++){const u=hash(x,y,120+n)-.5,L=.06+hash(x,y,130+n)*.18;S.box(X+(dy?u:0),-.16-L,Z+(dx?u:0),dx?.04:.16,L,dy?.04:.16,C.grassDark);}
+  if(hash(x,y,140)<.25)S.blob(X+(dy?(hash(x,y,141)-.5)*.6:0),-1.4,Z+(dx?(hash(x,y,141)-.5)*.6:0),.18,.14,.12,C.rockLight,0);}
+// --- canal: stone walls and water, the tunnels cannot cross it
+for(const [x,y] of river){const X=wx(x),Z=wz(y);
+  G.box(X,WATER-.02,Z,1,.06,1,C.water,{flatTop:true});
+  for(let n=0;n<3;n++){if(hash(x,y,40+n)>.5)G.box(X+(hash(x,y,41+n)-.5)*.7,WATER+.04,Z+(hash(x,y,42+n)-.5)*.7,.26,.012,.06,C.waterLight);}
+  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=W||ny>=H||kind(nx,ny)==='water')continue;
+    const edgeTop=isBorder(nx,ny)?0:-.6;
+    for(let s=0;s<3;s++){const off=(s-1)*.33,sx=X+dx*.5+(dy?off:0),sz=Z+dy*.5+(dx?off:0);
+      S.box(sx,BED,sz,dx?.16:.32,edgeTop-BED+(s%2?.0:.03),dy?.16:.32,s%2?C.stone:C.stone2,{jitter:.04,seed:x*5+y*9+s});}}
+}
+// culvert mouths through the island rim
+for(const [x,y] of river.filter(([x,y])=>isBorder(x,y))){S.box(wx(x),-.42,wz(y),x===0||x===W-1?.3:1.1,.42,x===0||x===W-1?1.1:.3,C.stone2);}
+// --- foundations of the houses above, with a service pipe stub
+for(const [x,y,w,d] of foundations){const X=wx(x)+(w-1)/2,Z=wz(y)+(d-1)/2;
+  S.box(X,FLOOR,Z,w-.12,.2,d-.12,C.foundBand);S.box(X,FLOOR+.2,Z,w-.12,.22,d-.12,C.found,{flatTop:true});
+  for(let i=0;i<w*2-1;i++)S.box(X-(w-.12)/2+.25+i*.5*(w-.5)/Math.max(1,w-.5),FLOOR+.25,Z+(d-.12)/2+.005,.12,.08,.01,'#b9c9d8');
+  S.cyl(X+(w-.12)/2-.22,FLOOR+.42,Z-(d-.12)/2+.22,.07,.2,C.pipe,6);S.box(X-(w-.12)/2+.25,FLOOR+.42,Z-(d-.12)/2+.25,.24,.05,.24,'#c9bfae');}
+// --- utility pipes (half buried) and manholes
+function pipeRun(a,b,c,d){const horiz=b===d;const len=horiz?Math.abs(c-a)+1:Math.abs(d-b)+1,cx=(wx(a)+wx(c))/2,cz=(wz(b)+wz(d))/2;
+  S.cyl(cx,-.62,cz,.13,len,C.pipe,12,horiz?{rz:Math.PI/2,center:1}:{rx:Math.PI/2,center:1});
+  for(let i=0;i<len;i+=2){const px=horiz?wx(Math.min(a,c)+i):cx,pz=horiz?cz:wz(Math.min(b,d)+i);S.cyl(px,-.62,pz,.16,.12,C.pipeJoint,12,horiz?{rz:Math.PI/2,center:1}:{rx:Math.PI/2,center:1});}}
+pipeRun(1,9,22,9);pipeRun(13,10,13,22);
+for(const [x,y] of [[13,9],[22,9],[13,22]]){const X=wx(x),Z=wz(y);S.cyl(X,-.75,Z,.24,.78,'#cfd6de',12);S.cyl(X,0,Z,.3,.05,'#8f9aa8',12);for(let r=0;r<4;r++)S.box(X+.18,-.65+r*.17,Z+.18,.12,.035,.05,'#7d8694');}
+// --- rocks
+for(const [x,y] of rocks){const X=wx(x),Z=wz(y),top=columnTop(x,y);const n=2+Math.floor(hash(x,y,5)*3);
+  for(let i=0;i<n;i++){const r=.22+hash(x,y,50+i)*.24;S.blob(X+(hash(x,y,60+i)-.5)*.7,top+r*.45,Z+(hash(x,y,70+i)-.5)*.7,r,r*.78,r*.9,i%2?C.rock:C.rockLight,0,{ry:hash(x,y,80+i)*3});}}
+// --- nests: straw, sleeping rats, stolen food, a lamp
+function rat(x,y,z,ry,opts={}){const g=new T.Group();
+  const b=new Builder();b.blob(0,.13,0,.25,.15,.17,C.rat,1);b.blob(.25,.15,0,.13,.11,.11,C.rat,1);b.blob(.33,.15,0,.05,.05,.05,C.ratPink,0);
+  b.blob(.2,.27,.07,.05,.06,.03,C.ratPink,0);b.blob(.2,.27,-.07,.05,.06,.03,C.ratPink,0);b.box(.3,.19,.05,.03,.03,.03,'#2d3142');b.box(.3,.19,-.05,.03,.03,.03,'#2d3142');
+  for(let i=0;i<5;i++)b.box(-.27-i*.07,.07+Math.sin(i*.9)*.03,Math.sin(i*.8)*.05,.07,.025,.025,C.ratPink);
+  if(opts.bag){b.box(-.02,.3,0,.2,.16,.18,'#f08f62');b.box(-.02,.38,0,.08,.04,.19,'#ffffff');}
+  const m=b.mesh();m.position.set(x,y,z);m.rotation.y=ry;m.scale.setScalar((opts.s||1)*1.45);scene.add(m);}
+function burger(x,y,z,s=1){S.blob(x,y+.04*s,z,.13*s,.04*s,.13*s,'#e3a35a',1);S.blob(x,y+.08*s,z,.14*s,.025*s,.14*s,'#8fd19e',0);S.blob(x,y+.11*s,z,.12*s,.035*s,.12*s,'#7b4a2f',1);S.blob(x,y+.16*s,z,.13*s,.06*s,.13*s,'#efb164',1);}
+const scene=new T.Scene();
+for(const [nx,ny] of nests){const X=wx(nx),Z=wz(ny);
+  S.blob(X,NEST+.02,Z,1.05,.16,.95,C.straw,1);S.blob(X+.1,NEST+.1,Z-.05,.7,.1,.62,'#f1d283',1);
+  for(let i=0;i<26;i++){const a=hash(nx,ny,i)*6.28,r=.3+hash(nx,ny,i+30)*.7;S.box(X+Math.cos(a)*r,NEST+.1,Z+Math.sin(a)*r,.32,.03,.04,i%2?C.strawDark:'#f0d58c',{ry:hash(nx,ny,i+60)*3});}
+  rat(X-.45,NEST+.08,Z-.25,.6);rat(X+.4,NEST+.08,Z+.3,2.6,{s:.9});
+  burger(X+.8,NEST,Z-.7,1.5);S.box(X-.85,NEST,Z+.75,.24,.28,.18,'#ef7a6a');for(let i=0;i<5;i++)S.box(X-.93+i*.045,NEST+.28,Z+.75,.03,.12,.03,'#ffd66b');
+  S.blob(X+.95,NEST+.08,Z+.55,.16,.09,.12,'#ffd66b',0,{ry:.4});S.box(X-.8,NEST,Z-.75,.28,.05,.2,'#fdfbf6');S.box(X-.8,NEST+.05,Z-.75,.18,.03,.12,'#f08f62');
+  S.box(X+.95,NEST,Z+.95,.14,.24,.14,'#6f5a4a');S.box(X+.95,NEST+.24,Z+.95,.12,.16,.12,C.lamp);S.box(X+.95,NEST+.4,Z+.95,.16,.04,.16,'#6f5a4a');
+  beams.blob(X+.95,NEST+.32,Z+.95,.45,.32,.45,'#fff2b8',1);beams.blob(X,NEST+.05,Z,1.3,.05,1.2,'#ffe9a8',1);
+}
+// --- holes: a dirt rim and a beam of daylight from the surface
+for(const [x,y] of holes){const X=wx(x),Z=wz(y);
+  for(let i=0;i<9;i++){const a=i/9*6.28;S.blob(X+Math.cos(a)*.38,TUN+.06,Z+Math.sin(a)*.38,.13,.09,.13,i%2?'#b98152':'#a36e45',0);}
+  S.blob(X,TUN+.005,Z,.3,.02,.3,'#2f2219',1);
+  beams.cyl(X,TUN,Z,.32,2.2,'#fff3c0',12);beams.blob(X,TUN+.03,Z,.62,.03,.62,'#fff1b5',1);
+}
+// --- tunnels: rats on the move, one carrying a stolen meal, one digging
+rat(wx(9),TUN,wz(4),0,{bag:true});rat(wx(12),TUN,wz(6),Math.PI/2);rat(wx(15),TUN,wz(20),Math.PI);rat(wx(5),TUN,wz(20.6),-Math.PI/2,{s:.9});rat(wx(19),TUN,wz(5),.2,{s:.9});
+for(let i=0;i<6;i++)S.blob(wx(1.4)+hash(i,1)*.3,TUN+.05+hash(i,2)*.2,wz(6)+(hash(i,3)-.5)*.4,.06,.05,.06,'#b98152',0);
+for(const [x,y,ax] of [[6,4,'z'],[12,6,'x'],[15,7,'z'],[8,21,'z'],[11,21,'z'],[16,20,'z'],[5,20,'x'],[20,5,'z']]){const X=wx(x),Z=wz(y),o=ax==='z';
+  S.box(X+(o?0:-.46),TUN,Z+(o?-.46:0),.08,.36,.08,C.wood);S.box(X+(o?0:.46),TUN,Z+(o?.46:0),.08,.36,.08,C.wood);S.box(X,TUN+.33,Z,o?.1:1,.08,o?1:.1,'#c99a5e');}
+for(const [x,y] of holes){for(let i=0;i<4;i++){const a=hash(x,y,i+5)*6.28;S.blob(wx(x)+Math.cos(a)*.9,FLOOR+.05,wz(y)+Math.sin(a)*.9,.16,.1,.16,'#c08b58',0);}}
+// --- roots from the trees on the rim: down the inner walls and across the floor
+function root(x0,z0,y0,dx,dz,len,depth=0){let x=x0,z=z0,y=y0;for(let i=0;i<len;i++){const nx=x+dx*.18,nz=z+dz*.18;S.box((x+nx)/2,y,(z+nz)/2,Math.abs(dx)*.2+.05,.05,Math.abs(dz)*.2+.05,i%3?C.root:C.rootLight);x=nx;z=nz;dx+=(rnd()-.5)*.5;dz+=(rnd()-.5)*.5;const l=Math.hypot(dx,dz);dx/=l;dz/=l;
+  if(depth<1&&rnd()<.12)root(x,z,y,dz*(rnd()<.5?1:-1),-dx,6,depth+1);}}
+const rimTrees=[];for(let i=0;i<W;i+=2){for(const [x,y] of [[0,i+(i%4?1:0)],[i,0]])if(x<W&&y<H&&kind(x,y)==='crust'&&hash(x,y,8)>.18)rimTrees.push([x,y]);}
+for(const [x,y] of rimTrees){const X=wx(x),Z=wz(y);
+  if(x===0||y===0){const ix=x===0?1:0,iz=y===0?1:0;const wxp=X+ix*.5,wzp=Z+iz*.5;
+    for(let r=0;r<3;r++){const off=(r-1)*.22;S.box(wxp+(iz?off:0)+ix*.03,-.75,wzp+(ix?off:0)+iz*.03,ix?.04:.05,.6+r*.05,iz?.04:.05,C.root);}
+    root(wxp+ix*.1,wzp+iz*.1,FLOOR,ix,iz,6+Math.floor(rnd()*4));}
+}
+// dangling roots and rocks under the island
+for(let i=0;i<26;i++){const side=i%2,t=rnd()*22+1,X=side?wx(23)+.3:wx(t),Z=side?wz(t):wz(23)+.3;const L=.4+rnd()*.9,b=-2.5-rnd()*.3;
+  S.box(X-(side?.25:0),b-L,Z-(side?0:.25),.05,L,.05,C.root);if(rnd()<.4)S.blob(X-(side?.35:0),b-.1,Z-(side?0:.35),.22,.2,.22,C.rock,0);}
+// --- the grassy rim: puffy trees, bushes, flowers
+function tree(X,Z,s=1){S.box(X,0,Z,.14*s,.55*s,.14*s,C.trunk);
+  const tone=[C.grass,C.grassDark,C.grassLight];
+  S.blob(X,.75*s,Z,.42*s,.36*s,.42*s,C.grassDark,1);S.blob(X-.12*s,.92*s,Z+.08*s,.32*s,.3*s,.32*s,C.grass,1);S.blob(X+.14*s,.85*s,Z-.12*s,.28*s,.26*s,.28*s,C.grass,1);S.blob(X-.02*s,1.07*s,Z-.02*s,.22*s,.2*s,.22*s,C.grassLight,1);}
+for(const [x,y] of rimTrees)if(kind(x,y)==='crust')tree(wx(x)+(hash(x,y,3)-.5)*.3,wz(y)+(hash(x,y,4)-.5)*.3,1.05+hash(x,y,2)*.35);
+for(let y=0;y<H;y++)for(let x=0;x<W;x++){if(kind(x,y)!=='crust'||rimTrees.some(p=>p[0]===x&&p[1]===y))continue;const X=wx(x),Z=wz(y);
+  if(hash(x,y,90)<.8)S.blob(X+(hash(x,y,91)-.5)*.5,.08,Z+(hash(x,y,92)-.5)*.5,.24,.18,.24,hash(x,y,93)>.5?C.grassDark:C.grass,1);
+  for(let n=0;n<3;n++)if(hash(x,y,95+n)<.5)S.box(X+(hash(x,y,96+n)-.5)*.8,0,Z+(hash(x,y,97+n)-.5)*.8,.06,.05,.06,n===1?'#ffe08a':'#ffffff');
+}
+// --- glowing mushrooms and crystals in the corners of the tunnels
+for(const [x,y] of [[2,5],[12,5],[16,8],[6,21],[13,19],[20,21],[3,4],[17,5],[10,20]]){const X=wx(x)+(hash(x,y)-.5)*.5,Z=wz(y)+(hash(y,x)-.5)*.5,top=columnTop(x,y);
+  for(let i=0;i<2;i++){const ox=i*.16,s=.8+i*.3;S.cyl(X+ox,top,Z-ox,.03*s,.13*s,C.cream,6);S.blob(X+ox,top+.14*s,Z-ox,.09*s,.06*s,.09*s,C.mushCap,1);S.box(X+ox+.03,top+.18*s,Z-ox+.03,.025,.02,.025,'#ffffff');}}
+for(const [x,y] of [[10,11],[18,13],[4,16],[16,4]]){const X=wx(x),Z=wz(y),top=columnTop(x,y);for(let i=0;i<3;i++)S.blob(X+(i-1)*.12,top+.12,Z+(i%2)*.1,.06,.16+i*.04,.06,C.crystal,0,{rz:(i-1)*.3});}
+// worms
+for(const [x,y] of [[7,13],[16,11],[4,10]]){const X=wx(x),Z=wz(y);for(let i=0;i<5;i++)S.blob(X+i*.07,FLOOR+.04+Math.sin(i)*.02,Z+Math.sin(i*1.3)*.06,.045,.04,.045,'#f2a2a8',0);}
+
+scene.add(S.mesh());scene.add(G.mesh());
+const beamMesh=beams.mesh(new T.ShaderMaterial({vertexColors:true,transparent:true,depthWrite:false,
+  vertexShader:'varying vec3 vC;varying float vY;void main(){vC=color;vY=(modelMatrix*vec4(position,1.)).y;gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.);}',
+  fragmentShader:'varying vec3 vC;varying float vY;void main(){float a=clamp((.35-vY)/1.3,0.,1.)*.62;gl_FragColor=vec4(vC*1.05,a);}'}));beamMesh.renderOrder=5;scene.add(beamMesh);
+const canvas=document.getElementById('c');
+const pr=Kit.pixelRenderer(canvas,PW,PH,SC,'#d4ebfa');
+const cam=Kit.isoCamera(PW,PH,19.4,new T.Vector3(0,-1.05,0));
+pr.render(scene,cam);window.done=true;
+</script></body></html>

@@ -7,7 +7,7 @@ const {window}=parseHTML(fs.readFileSync(root+'/index.html','utf8'));const docum
 Object.defineProperty(window.HTMLSelectElement.prototype,'value',{get(){return this._value??this.querySelector('option[selected]')?.value??this.querySelector('option')?.value??''},set(value){this._value=String(value)},configurable:true});
 Object.defineProperty(window.HTMLSelectElement.prototype,'options',{get(){return this.querySelectorAll('option')},configurable:true});
 window.HTMLCanvasElement.prototype.getContext=function(){if(!this._ctx){const canvas=this;this._ctx=new Proxy({canvas,fillRect(){canvas._draws=(canvas._draws||0)+1},createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},createLinearGradient(){return {addColorStop(){}}},measureText(text){return {width:text.length*24}}},{get(o,k){return k in o?o[k]:()=>{}}})}return this._ctx};
-window.BluehavenBuildings=require(root+'/pixel-buildings.js');window.BluehavenLab=L;window.BluehavenLabUI=UI;
+window.BluehavenBuildings=require(root+'/pixel-buildings.js');window.BluehavenDiorama=require(root+'/diorama.js');window.BluehavenLab=L;window.BluehavenLabUI=UI;
 const context={window,document,BluehavenTerrain:require(root+'/terrain.js'),T,console,URL,Blob,setTimeout:()=>1,clearTimeout(){}};vm.createContext(context);vm.runInContext(fs.readFileSync(root+'/lab-skin.js','utf8'),context);vm.runInContext(fs.readFileSync(root+'/lab3d-view.js','utf8'),context);
 const scene=new T.Scene(),city=new T.Group();scene.add(city);
 const previewStore=new Map();window.localStorage={getItem:k=>previewStore.get(k)||null,setItem:(k,v)=>previewStore.set(k,v)};

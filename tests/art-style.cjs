@@ -1,8 +1,8 @@
 const assert=require('assert/strict'),T=require('../three.min.js'),A=require('../art-style.js'),L=require('../lab-engine.js'),B=require('../pixel-buildings.js');
-assert.equal(A.palette.green,'#9ad3aa');assert.equal(A.palette.water,'#b1e5df');assert.equal(A.palette.outline,'#344f68');
+assert.equal(A.palette.green,'#9edcab');assert.equal(A.palette.water,'#a4e8e1');assert.equal(A.palette.outline,'#344f68');
 for(const rgb of [[255,0,0],[0,255,0],[0,0,255],[255,255,255],[0,0,0],[170,140,120]]){const c=A.sourceColor(T,...rgb);assert([c.r,c.g,c.b].every(v=>v>=0&&v<=1));}
 const map=L.townMap(),ground=A.pixelSurfaceMaterial(T,map),water=A.waterMaterial(T);
-assert.equal(ground.userData.surfaceTexture.magFilter,T.NearestFilter);assert.equal(water.color.getHexString(),'b1e5df');
+assert.equal(ground.userData.surfaceTexture.magFilter,T.NearestFilter);assert.equal(water.color.getHexString(),'a4e8e1');
 for(let i=0;i<map.surface.length;i++)if(map.surface[i]==='grass')assert.equal(ground.userData.surfaceTexture.image.data[i*4],85);
 const base=()=>({uniforms:{},vertexShader:'#include <common>\nvoid main(){#include <begin_vertex>}',fragmentShader:'#include <common>\nvoid main(){vec4 diffuseColor;#include <color_fragment>}'});
 for(const material of [ground,water]){const shader=base();material.onBeforeCompile(shader);assert(shader.vertexShader.includes('varying'));assert(shader.fragmentShader.includes('diffuseColor.rgb'));}

@@ -16,16 +16,18 @@ Open `index.html` in a WebGL browser (no build, no internet needed), or serve th
 
 ## Look
 
-- The map fills the window behind frosted-glass panels tinted like the glass buildings. The camera frames the town in the free area between the panels.
-- There is no block base: past its edge, the ground eases down and fades into the clean pale-blue background (no grey haze), and a line drawing of streets, ghost buildings, plots and the river continues outward, thinning into the background. The underground view sits in the same drawing.
-- Type: Unbounded (wordmark and headings), Space Grotesk (text), JetBrains Mono (labels). These load from Google Fonts and fall back to system fonts offline.
-- **Order orbit** (Performance): every finished order is a petal around the dial, newest at 12 o'clock. A delivered petal's length is its delivery time; purple petals with a ring are stolen meals, dashed orange petals are late orders. The inner arc is the success rate, and each open order is a dot travelling round its 240-second countdown.
-- **Tug bars**: rats against pedestrians, holes dug vs filled and meals stolen vs rats shooed. The knot moves toward whoever is winning.
-- **Memory maps** are drawn as plans: building outlines, the river as flowing lines, memory as halftone dots, robots and rats with short trails, elevation as 1 m contours.
-- **Compare cards** show a three-petal glyph (success, speed, safety); the other card's petals are drawn dashed for direct comparison.
-- **Build panel** speaks in pictures: a town card (homes, kitchens, highest ground, bridges), a crowd of the actual pixel actors for every participant count, drawn icons on every terrain/ground/building tool and a toggle switch for learning.
-- **Events** appear as small chips at the lower left of the map, at most three, fading after two seconds.
-- All of this lives in `lab-skin.js`; it doesn't change the simulation.
+| Surface concept | Underground concept |
+|---|---|
+| ![Surface concept](docs/concept-surface.jpg) | ![Underground concept](docs/concept-underground.png) |
+
+The 3D scene follows these two concept images (`diorama.js`, presentation only):
+
+- **Floating island.** The town sits on an island with a two-cell grassy rim, a soil cliff with a stone band, grass dripping over the lip and roots hanging underneath. The canal leaves the island as a small waterfall.
+- **Puffy trees.** Every tree is a cluster of faceted balls with a dark outline, darker underneath and lighter on top. Lawns get round bushes and white and yellow flowers; houses stand on lawns, restaurants on patios.
+- **One light.** All diorama meshes use baked colours with a fixed light from the upper left (tops brightest, left faces lighter, right faces darker), like a pixel-art illustration.
+- **Underground.** Warm soil cells, darker tunnels, straw rat nests under the restaurants with a lamp and stolen food, blue-grey boulders on rock, stone culvert walls along the canal (tunnels cannot cross it) and pale basement slabs under the buildings. A grassy crust and the same soil cliff frame it.
+- **Order pins.** Zoomed out, each building shows a small pin (food icon and number of open orders, red when an order is nearly late) instead of the full order card, so the cards no longer cover the town. Zoom in and the full cards return.
+- The underground concept image is rendered with three.js from `docs/concept/underground.html` (open it in a browser to regenerate it).
 
 ## Layout and comparisons
 
@@ -65,7 +67,8 @@ node tests/agents.cjs     # earlier spatial-agents engine (agents.js, kept for r
 
 - `lab-engine.js`: deterministic rules, maps, seeds, mutations, evaluation and evolution (no DOM; runs in Node).
 - `lab3d-view.js`: draws the main town, controls, live heatmaps and static history cards.
-- `lab-skin.js`: glass UI, type, dissolving edge and data graphics (presentation only).
+- `lab-skin.js`: glass UI, type and data graphics (presentation only).
+- `diorama.js`: floating-island rim and cliff, puffy trees, bushes and the underground props (presentation only).
 - `lab-ui.js`: shared heatmap colors, transient events and settings-aware saved comparisons.
 - `city3d.js`, `terrain.js`, `spatial.js`: the original town scene, canal/bridges and Position + Movement workshop.
 - `docs/`: semantic model, earlier assignment notes, screenshots and decks.

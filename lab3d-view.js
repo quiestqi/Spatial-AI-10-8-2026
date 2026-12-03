@@ -9,12 +9,13 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   const pct = v => v == null ? '—' : Math.round(v * 100) + '%', secs = v => v == null ? '—' : Math.round(v) + ' s';
   const UI = window.BluehavenLabUI, pixelActors = window.BluehavenPixels;
   const displayTownName=map=>(map?.name||'Delivery City').replace(/Bluehaven/g,'Delivery City');
-  const ART_REVISION='delivery-scene-v2|'+[...document.querySelectorAll('script[src]')].map(s=>s.getAttribute('src')).filter(src=>/art-style|building-assets|pixel-buildings|pixel-agents|lab3d-view|city3d|lab-skin/.test(src)).join('|');
+  const ART_REVISION='delivery-scene-v2|'+[...document.querySelectorAll('script[src]')].map(s=>s.getAttribute('src')).filter(src=>/art-style|building-assets|pixel-buildings|pixel-agents|lab3d-view|city3d|lab-skin|diorama/.test(src)).join('|');
   const ACTIVE = { waiting: 1, assigned: 1, carrying: 1 };
   const app = { enabled: true, running: false, tab: 'sim', view: 'surface', layer: 'surface', selected: null, followRobot: null, selPane: 'surface', cell: null };
   window.labApp = app; window.agentsApp = app; // the legacy city-life loop pauses while the lab is on
   const scene = city.parent;
   const Art=window.DeliveryArt||window.BluehavenBuildings.artStyle,artPalette=Art.palette;
+  const Dio=window.BluehavenDiorama,dioMat=new T.MeshBasicMaterial({vertexColors:true});
 
   /* ================= surface materials and lighting ================= */
   const gradient = new T.DataTexture(new Uint8Array([88, 88, 88, 255, 150, 150, 150, 255, 205, 205, 205, 255, 255, 255, 255, 255]), 4, 1, T.RGBAFormat);
@@ -176,7 +177,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     }
   }
   { const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d'), grd = g.createLinearGradient(0, 0, 0, 256);
-    grd.addColorStop(0, '#e9f1fc'); grd.addColorStop(.55, '#f5f9fe'); grd.addColorStop(1, '#fbfdff'); g.fillStyle = grd; g.fillRect(0, 0, 4, 256);
+    grd.addColorStop(0, '#c9e5f8'); grd.addColorStop(.6, '#d8edfb'); grd.addColorStop(1, '#e6f3fc'); g.fillStyle = grd; g.fillRect(0, 0, 4, 256);
     const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; scene.background = tx; }
 
   /* ================= panel ================= */
@@ -409,7 +410,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   /* ================= static town parts that follow the terrain ================= */
   const labRoot = new T.Group(); city.add(labRoot);
   const neutral = color => new T.MeshLambertMaterial({ color });
-  const mats = { stone: neutral('#f7faff'), deck: neutral(milkyWhite), rail: blueTrim, found: neutral('#edf1fa'), water: Art.waterMaterial(T) };
+  const mats = { stone: neutral('#f7faff'), deck: neutral(milkyWhite), rail: blueTrim, found: Dio.shadedMaterial(T), water: Art.waterMaterial(T) };
   function tbox(parent, material, w, h, d, x, top, y) { const m = new T.Mesh(new T.BoxGeometry(w, h, d), material); m.position.set(x - CX, top - h / 2, y - CZ); m.receiveShadow = m.castShadow = true; parent.add(m); }
   function rails(piece, tile, terrain) {
     const { x, y } = tile;
@@ -659,7 +660,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
 
   /* ================= per-town visual layer ================= */
   const CLASS = { road: artPalette.paving, grass: artPalette.green, grassHigh: artPalette.greenLight, pad: artPalette.paving, bed: artPalette.waterDark, slope: '#aabfcc' };
-  const UNDER = { soil: ['#cfaf8b', 0, -1], rock: ['#9fadc7', .14, -1], tunnel: ['#89664e', -.24, -1], nest: ['#d89d73', -.3, -1], water: ['#71b2ce', -.36, -1] };
+  const UNDER = { soil: ['#d4a26c', 0, -1], rock: ['#aeb6c6', .14, -1], tunnel: ['#93613d', -.24, -1], nest: ['#7f5537', -.3, -1], water: ['#8fdcd6', -.36, -1] };
   const col = new T.Color(), col2 = new T.Color(), dummy = new T.Object3D();
   const templates = { robot: [bot], rat: [rat], person: pedGroups };
   const tagColors = { rat: '#755634', person: '#328d80' };
@@ -823,77 +824,51 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   }
 
   // Sample grain in town coordinates so it continues across adjacent underground cells.
-  const underMat = new T.MeshPhysicalMaterial({
-    roughness: .78, clearcoat: .58, clearcoatRoughness: .67, transparent: true, opacity: .74,
-  });
+  // Opaque warm soil with the concept's fixed light. The texture runs continuously across cells (sampled in town
+  // coordinates): soil is clumps, cracks and pebbles; rock is cobbles with dark joints and lit tops; water ripples.
+  const underMat = new T.MeshBasicMaterial({ color: '#ffffff' });
   underMat.onBeforeCompile = shader => {
-    const varyings = `
-      varying vec2 vLayerUv;
-      varying float vLayerTop;
-      varying vec3 vLayerPosition;
-      varying vec2 vLayerTextureClass;
-      varying float vRockRise;
-    `;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\n' + varyings)
-      .replace('#include <begin_vertex>', `
-        #include <begin_vertex>
-        vLayerUv = uv;
-        vLayerTop = max(normal.y, 0.0);
-        vLayerPosition = (instanceMatrix * vec4(transformed, 1.0)).xyz;
-        vLayerTextureClass = layerTextureClass;
-        vRockRise = rockRise;
-      `);
-    shader.vertexShader = withRockRelief(shader.vertexShader, true);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + varyings + `
-        float layerHash(vec2 cell) {
-          vec3 seed = fract(vec3(cell.xyx) * 0.1031);
-          seed += dot(seed, seed.yzx + 33.33);
-          return fract((seed.x + seed.y) * seed.z);
+    shader.vertexShader = withRockRelief(shader.vertexShader).replace('#include <common>', '#include <common>\nvarying float vDioShade;varying vec3 vUnderPoint;varying float vUnderTop;varying vec2 vUnderClass;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec3 dn = normalize(normal);
+        vDioShade = dn.x*dn.x*(dn.x>0.?.72:.66) + dn.y*dn.y*(dn.y>0.?1.:.5) + dn.z*dn.z*(dn.z>0.?.87:.62);
+        vUnderPoint = (instanceMatrix * vec4(transformed, 1.0)).xyz; vUnderTop = step(.5, dn.y); vUnderClass = layerTextureClass;`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
+        varying float vDioShade;varying vec3 vUnderPoint;varying float vUnderTop;varying vec2 vUnderClass;
+        float uH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+        vec2 uH2(vec2 p){return fract(sin(vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3))))*43758.5453);}
+        vec3 uCells(vec2 x){vec2 n=floor(x),f=fract(x);float F1=8.0,F2=8.0;vec2 id=n;
+          for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 g=vec2(float(i),float(j));vec2 r=g+uH2(n+g)*.85+.075-f;float d=dot(r,r);
+            if(d<F1){F2=F1;F1=d;id=n+g;}else if(d<F2)F2=d;}
+          return vec3(sqrt(F1),sqrt(F2),uH(id));}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 gp = mix(vec2(vUnderPoint.x + vUnderPoint.z, vUnderPoint.y * 1.6), vUnderPoint.xz, vUnderTop);
+        gp = floor(gp * 20.0) / 20.0;
+        vec3 base = diffuseColor.rgb; float k = 1.0;
+        if (vUnderClass.y > .5) {
+          k = 1.0 + .07 * sin(gp.y * 9.0 + sin(gp.x * 3.1) * 1.4);
+          if (uH(floor(gp * 6.0)) > .93) base = mix(base, vec3(1.0), .55);
+        } else if (vUnderClass.x > .5) {
+          vec3 c = uCells(gp * 2.6);
+          k = .9 + .2 * c.z;
+          float joint = 1.0 - smoothstep(.04, .1, c.y - c.x);
+          vec3 c2 = uCells(gp * 2.6 + vec2(.06, .06));
+          if (vUnderTop > .5 && c2.x > c.x + .02) k *= 1.08;
+          if (uH(floor(gp * 14.0)) > .9) k *= .93;
+          base = mix(base, vec3(.33, .35, .42), joint * .62);
+        } else {
+          vec3 c = uCells(gp * 1.8);
+          k = .95 + .1 * c.z + (uH(floor(gp * 16.0)) - .5) * .06;
+          float crack = 1.0 - smoothstep(.02, .05, c.y - c.x);
+          base = mix(base, base * .8, crack * .7);
+          vec3 p = uCells(gp * 6.5);
+          if (p.x < .14 && p.z > .84) base = mix(base, p.z > .95 ? vec3(.8, .76, .72) : vec3(.9, .72, .5), .7);
+          else if (p.x < .12 && p.z < .07) base *= .78;
         }
-        float layerGrain(vec2 point) {
-          vec2 cell = floor(point), f = fract(point);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(
-            mix(layerHash(cell), layerHash(cell + vec2(1.0, 0.0)), f.x),
-            mix(layerHash(cell + vec2(0.0, 1.0)), layerHash(cell + 1.0), f.x),
-            f.y
-          );
-        }
-      `)
-      .replace('#include <opaque_fragment>', `
-        vec2 edgeDist = min(vLayerUv, 1.0 - vLayerUv);
-        float rim = pow(1.0 - abs(dot(normal, geometryViewDir)), 1.9);
-        float bevel = 1.0 - smoothstep(.007, .064, min(edgeDist.x, edgeDist.y));
-        float lip = 1.0 - smoothstep(.015, .14, 1.0 - vLayerUv.y);
-        float edge = mix(lip, bevel, vLayerTop);
-
-        vec2 p = mix(vec2(vLayerPosition.x + vLayerPosition.z, vLayerPosition.y), vLayerPosition.xz, vLayerTop);
-        float slowGrain = layerGrain(p * 1.65);
-        float flecks = layerGrain(p * 9.0 + slowGrain);
-        float fineFade = 1.0 - smoothstep(.28, .85, max(fwidth(p.x), fwidth(p.y)) * 31.0);
-        float fineGrain = (layerGrain(p * 31.0) - .5) * fineFade;
-        float sand = (slowGrain - .5) * .18 + (flecks - .5) * .29 + fineGrain * .25;
-        float vein = sin(dot(p, vec2(2.1, 4.7)) + slowGrain * 3.4 + flecks * .45);
-        float stone = (slowGrain - .5) * .17 + smoothstep(.69, .95, vein) * .11 + fineGrain * .14 - .035;
-        float water = sin(p.y * 19.0 + sin(p.x * 2.9) * .72 + slowGrain) * .056;
-        float grain = mix(sand, stone, vLayerTextureClass.x);
-        grain = mix(grain, water, vLayerTextureClass.y);
-        float strata = sin(vLayerUv.y * 32.0 + slowGrain * 1.25) * .056;
-
-        vec3 frost = mix(diffuseColor.rgb, vec3(1.0), .59);
-        outgoingLight = mix(outgoingLight, diffuseColor.rgb, .19);
-        outgoingLight = mix(outgoingLight, frost, .06 + .18 * rim + .12 * edge);
-        outgoingLight *= 1.0 + grain + strata * (1.0 - vLayerTop);
-        float crest = smoothstep(.12, .7, vRockRise);
-        outgoingLight = mix(outgoingLight, frost, crest * .28);
-        diffuseColor.a = clamp(diffuseColor.a + .10 * edge + .05 * rim - crest * .31, .40, .90);
-        #include <opaque_fragment>
-      `);
+        diffuseColor.rgb = base * k * vDioShade;`);
   };
   const underBacking = new T.BoxGeometry(W, .18, H);
-  const underBackingMat = neutral('#ddd5ca');
+  const underBackingMat = new T.MeshBasicMaterial({ color: '#9b6844' });
   const underDepthMat = new T.MeshBasicMaterial({ colorWrite: false });
   const underShadowMat = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
   for (const material of [underDepthMat, underShadowMat]) {
@@ -911,7 +886,9 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const backing = new T.Mesh(underBacking, underBackingMat);
     backing.position.y = -1.075;
     v.under.add(backing);
-    const underGeometry = new T.BoxGeometry(.985, 1, .985, 3, 1, 3);
+    v.underIsland = Dio.buildIsland(T, { W, H, CX, CZ, material: dioMat, rim: 1, top: .5, bottom: -2.9, trees: 'low', edgeHeight: () => .5 });
+    v.under.add(v.underIsland);
+    const underGeometry = new T.BoxGeometry(1, 1, 1, 3, 1, 3);
     underGeometry.setAttribute('layerTextureClass', new T.InstancedBufferAttribute(new Float32Array(N * 2), 2));
     v.underCells = new T.InstancedMesh(underGeometry, underMat, N);
     v.underCells.castShadow = v.underCells.receiveShadow = true;
@@ -943,7 +920,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const sl = cellSlope(map, i); if (sl > R.robot.maxSlope) out.lerp(col2.set(CLASS.slope), .65); else if (sl > .1) out.lerp(col2.set(CLASS.slope), .25);
     return out;
   }
-  const groundDetailMaterial=new T.MeshBasicMaterial({vertexColors:true}),pixelShadowMaterial=new T.MeshBasicMaterial({color:artPalette.outline,transparent:true,opacity:.12,depthWrite:false});
+  const groundDetailMaterial=new T.MeshBasicMaterial({vertexColors:true}),pixelShadowMaterial=new T.MeshBasicMaterial({color:'#5b7a6a',transparent:true,opacity:.1,depthWrite:false});
   function buildGroundDetails(v){
     if(v.groundDetails){disposeTree(v.groundDetails);v.surface.remove(v.groundDetails);}
     const detail=new T.Group(),cube=new T.BoxGeometry(1,1,1),positions=[],colors=[];
@@ -956,11 +933,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       const i=y*W+x;
       if(!wet(i))for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
         const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H||!wet(yy*W+xx))continue;
-        for(let k=0;k<4;k++)add(x-CX+dx*.45+(dy?(k-1.5)*.25:0),-.07,y-CZ+dy*.45+(dx?(k-1.5)*.25:0),dx?.15:.235,.22,dy?.15:.235,k%2?'#c8d4c9':'#b6c8bf');
-      }
-      if(map.surface[i]==='grass'){
-        if(x===0||x===W-1)for(let k=0;k<4;k++)add(x-CX+(x===0?-.48:.48),-.13,y-CZ+(k-1.5)*.25,.13,.29,.24,artPalette.soil);
-        if(y===0||y===H-1)for(let k=0;k<4;k++)add(x-CX+(k-1.5)*.25,-.13,y-CZ+(y===0?-.48:.48),.24,.29,.13,artPalette.soil);
+        for(let k=0;k<4;k++)add(x-CX+dx*.45+(dy?(k-1.5)*.25:0),-.07,y-CZ+dy*.45+(dx?(k-1.5)*.25:0),dx?.15:.235,.22,dy?.15:.235,k%2?Dio.C.stone:Dio.C.stone2);
       }
     }
     cube.dispose();const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));geometry.computeVertexNormals();
@@ -1016,6 +989,18 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     v.skirt = new T.Mesh(sg, skirtMat); v.skirt.material.side = T.DoubleSide; v.surface.add(v.skirt); v.skirt.visible = true;
     // A crisp diorama edge replaces the misty apron and background construction drawing.
     v.apron=null;v.context=null;v.contextUnder=null;buildGroundDetails(v);
+    v.skirt.visible = false;
+    // The rim only depends on the edge of the town, so brush strokes inside it reuse the built island.
+    const wetCell = (x, y) => ['water', 'bridge'].includes(m.surface[y * W + x]);
+    const edgeHeight = (x, y) => wetCell(x, y) ? 0 : terrainSurfaceHeight(v, x, y), edgeKey = [];
+    for (let x = 0; x < W; x++) for (const y of [0, H - 1]) edgeKey.push(wetCell(x, y) ? 'w' : edgeHeight(x, y).toFixed(2));
+    for (let y = 0; y < H; y++) for (const x of [0, W - 1]) edgeKey.push(wetCell(x, y) ? 'w' : edgeHeight(x, y).toFixed(2));
+    const islandKey = edgeKey.join(',');
+    if (v.islandKey !== islandKey) {
+      if (v.island) { v.surface.remove(v.island); v.island.userData.dispose(); }
+      v.island = Dio.buildIsland(T, { W, H, CX, CZ, material: dioMat, rim: 2, bottom: -2.4, isWater: wetCell, edgeHeight });
+      v.islandKey = islandKey; v.surface.add(v.island);
+    }
   }
   const plantingMaterial = new T.MeshBasicMaterial({vertexColors:true});
   function voxelCrown(){
@@ -1029,16 +1014,17 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   const plantingOutlineMaterial=new T.MeshBasicMaterial({color:artPalette.outline,side:T.BackSide});
   for(const geometry of Object.values(plantShapes)){
     const normal=geometry.attributes.normal,colors=[];
-    for(let i=0;i<normal.count;i++){const shade=.83+.17*Math.max(0,normal.getY(i));colors.push(shade,shade,shade);}geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    for(let i=0;i<normal.count;i++){const shade=Dio.shade(normal.getX(i),normal.getY(i),normal.getZ(i));colors.push(shade,shade,shade);}geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   }
+  plantShapes.crown=Dio.crownGeometry(T);plantShapes.bush=Dio.bushGeometry(T);
   const treeSites = [
     [0, 5], [0, 11], [0, 16], [0, 25], [0, 31], [31, 4], [31, 10], [31, 16], [31, 24], [31, 30],
     [11, 16], [10.2, 18.25], [14.1, 18.12], [10, 22], [14.05, 22.18], [10, 24.3], [14, 24.18],
     [18.05, 22.2], [18.96, 24.48], [19.06, 26.05], [29, 26],
     [8, 33], [8.1, 35.7], [11.8, 35.85], [13.8, 33.35], [16.85, 35.6], [20.1, 33.15], [23.7, 35.3],
   ];
-  const flowerPalettes=[[artPalette.green,artPalette.greenLight,artPalette.greenDark]];
-  const foliageColors=[artPalette.green,artPalette.greenDark,artPalette.greenLight];
+  const flowerPalettes=[['#ffffff','#fff3c4','#ffffff'],['#ffe08a','#ffffff','#fff3c4']];
+  const foliageColors=[Dio.C.grass,Dio.C.grassDark,Dio.C.grassLight];
   function buildPlanting(v) {
     for (const batch of v.planting.children) batch.dispose();
     v.planting.clear();
@@ -1112,17 +1098,16 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
         plant('round', '#fff3df', px, py, base + h + size * .31, size * .42, size * .36, size * .42);
       }
     }
+    for (const {i, x, y} of lawn) {
+      if (variation(i, 21) > .1 || trees.some(([tx, ty]) => Math.hypot(x - tx, y - ty) < .9)) continue;
+      const s = .38 + variation(i, 22) * .16;
+      plant('bush', '#ffffff', x, y, ground(x, y) + s * .3, s, s * .78, s);
+    }
     trees.forEach(([x, y], i) => {
       const base = ground(x, y), leaf = foliageColors[i % foliageColors.length];
       const size = .89 + (i % 3) * .12;
-      plant('stem', artPalette.woodDark, x, y, base + .29 * size, .09, .61 * size, .09);
-      if (i % 2 === 0) {
-        plant('taper', leaf, x, y, base + .63 * size, .69, .7 * size, .69);
-        plant('taper', artPalette.greenLight, x, y, base + .88 * size, .44, .62 * size, .44);
-      } else {
-        plant('round', leaf, x, y, base + .68 * size, .76, .74 * size, .74);
-        plant('round', artPalette.greenLight, x - .16, y + .06, base + .77 * size, .42, .46 * size, .42);
-      }
+      plant('stem', Dio.C.trunk, x, y, base + .3 * size, .13, .62 * size, .13);
+      plant('crown', '#ffffff', x, y, base + .85 * size, .98 * size, .98 * size, .98 * size);
     });
     for (const [shape, plants] of batches) {
       const batch = new T.InstancedMesh(plantShapes[shape], plantingMaterial, plants.length),shell=new T.InstancedMesh(plantShapes[shape],plantingOutlineMaterial,plants.length);
@@ -1140,8 +1125,9 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   }
   function buildFoundations(v) {
     const m = v.map; let k = 0;
-    for (const b of m.blocks || []) { const z = m.elev[b.y * W + b.x] * U * VZ; dummy.position.set(b.x + (b.w - 1) / 2 - CX, z - .8 + .008, b.y + (b.d - 1) / 2 - CZ); dummy.scale.set(b.w - .1, 1.6, b.d - .1); dummy.updateMatrix(); v.found.setMatrixAt(k++, dummy.matrix); }
-    v.found.count = k; v.found.instanceMatrix.needsUpdate = true;
+    for (const b of m.blocks || []) { const z = m.elev[b.y * W + b.x] * U * VZ; dummy.position.set(b.x + (b.w - 1) / 2 - CX, z - .8 + .012, b.y + (b.d - 1) / 2 - CZ); dummy.scale.set(b.w - .12, 1.6, b.d - .12); dummy.updateMatrix(); v.found.setMatrixAt(k, dummy.matrix);
+      v.found.setColorAt(k++, col.set(b.role === 'restaurant' ? '#f8e7d0' : '#f6e4cf')); }
+    v.found.count = k; v.found.instanceMatrix.needsUpdate = true; if (v.found.instanceColor) v.found.instanceColor.needsUpdate = true;
   }
   function buildSlopes(v) {
     disposeTree(v.slopes); v.slopes.clear(); const m = v.map, mat = new T.MeshBasicMaterial({ color: '#e0531f' });
@@ -1158,17 +1144,20 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       const k = sim.under[i], [c, top0, bottom] = UNDER[k] || UNDER.soil, x = i % W, y = (i / W) | 0, hn = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453, rnd = hn - Math.floor(hn);
       const top = k === 'rock' ? top0 + rnd * .035 : k === 'soil' ? top0 + (rnd - .5) * .03 : top0;
       dummy.position.set(x - CX, (top + bottom) / 2, y - CZ); dummy.scale.set(1, top - bottom, 1); dummy.updateMatrix(); v.underCells.setMatrixAt(i, dummy.matrix);
-      col.set(c); col.offsetHSL(0, 0, (rnd - .5) * (k === 'rock' ? .1 : .07)); v.underCells.setColorAt(i, col);
+      col.set(c); col.offsetHSL(0, 0, (rnd - .5) * .025); v.underCells.setColorAt(i, col);
       textureClass.setXY(i, k === 'rock' ? 1 : 0, k === 'water' ? 1 : 0);
     }
     textureClass.needsUpdate = true;
+    if (v.underDecor) { v.under.remove(v.underDecor); v.underDecor.geometry.dispose(); }
+    v.underDecor = Dio.buildUnderDecor(T, { sim, map: v.map, W, H, CX, CZ, material: dioMat, blocks: v.map.blocks || [], underTop: i => underTop(sim, i) });
+    v.under.add(v.underDecor);
     v.underCells.instanceMatrix.needsUpdate = true; v.underCells.instanceColor.needsUpdate = true; v.underKey = sim.under.join('');
     if (!v.footprintKey || v.footprintKey !== v.map._key) { // outlines of the buildings above, for orientation
       v.footprintKey = v.map._key; if (v.footprints) { v.under.remove(v.footprints); v.footprints.geometry.dispose(); }
       const pts = []; for (const b of v.map.blocks || []) { const x0 = b.x - .5 - CX, x1 = b.x + b.w - .5 - CX, z0 = b.y - .5 - CZ, z1 = b.y + b.d - .5 - CZ, yy = .16;
         pts.push(x0, yy, z0, x1, yy, z0, x1, yy, z0, x1, yy, z1, x1, yy, z1, x0, yy, z1, x0, yy, z1, x0, yy, z0); }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
-      v.footprints = new T.LineSegments(g, new T.LineBasicMaterial({ color: '#4a2f1c', transparent: true, opacity: .45, depthTest: false })); v.footprints.renderOrder = 6; v.under.add(v.footprints);
+      v.footprints = new T.LineSegments(g, new T.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: .55, depthTest: false })); v.footprints.renderOrder = 6; v.under.add(v.footprints);
     }
   }
   function buildSigns(v) {
@@ -1270,17 +1259,17 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
         const preparing=pickup&&robot?.busyKind==='pickup'&&robot.busy>0;
         return {id:o.id,status:o.status,label:pickup?(preparing?'PREPARING':'READY'):clock,remaining:preparing?1-robot.busy/R.robot.prepTime:Math.min(1,left/R.order.patience)};
       });
-      const heading=pickup?'PICKUP':'DELIVERY';
-      const text=JSON.stringify([heading,rows,orders.length]);let s=v.badges.get(key);
-      const ch=28+rows.length*35+(orders.length>rows.length?10:0);
-      if(s&&s.userData.canvas.height!==ch){v.signGroup.remove(s);disposeSprite(s);v.badges.delete(key);s=null;}
+      const heading=pickup?'PICKUP':'DELIVERY',compact=!!v.compactBadges,urgent=!pickup&&rows.some(r=>r.remaining<.25);
+      const text=JSON.stringify([heading,rows,orders.length,compact]);let s=v.badges.get(key);
+      const cw=compact?48:160,ch=compact?40:28+rows.length*35+(orders.length>rows.length?10:0);
+      if(s&&(s.userData.canvas.height!==ch||s.userData.canvas.width!==cw)){v.signGroup.remove(s);disposeSprite(s);v.badges.delete(key);s=null;}
       if(!s){
-        s=sprite(160,ch,3.4,3.4*ch/160);s.material.map.magFilter=s.material.map.minFilter=T.NearestFilter;s.material.map.generateMipmaps=false;s.material.toneMapped=false;
+        s=sprite(cw,ch,3.4,3.4*ch/cw);s.material.map.magFilter=s.material.map.minFilter=T.NearestFilter;s.material.map.generateMipmaps=false;s.material.toneMapped=false;
         const blk=building.block,roof=architecture.roofHeight(blk);
         s.position.set(blk.x+(blk.w-1)/2-CX,v.map.elev[blk.y*W+blk.x]*U*VZ+roof+.7+s.scale.y/2,blk.y+(blk.d-1)/2-CZ);
         s.userData.anchorY=s.position.y-s.scale.y/2;s.userData.building=building.name;s.userData.pickup=pickup;v.signGroup.add(s);v.badges.set(key,s);
       }
-      if(s.userData.text!==text){s.userData.text=text;UI.paintBuildingOrders(s.userData.canvas,heading,rows,orders.length);s.userData.texture.needsUpdate=true;}
+      if(s.userData.text!==text){s.userData.text=text;if(compact)UI.paintOrderPin(s.userData.canvas,heading,orders.length,urgent,Number(String(rows[0].id).replace(/\D/g,''))||0);else UI.paintBuildingOrders(s.userData.canvas,heading,rows,orders.length);s.userData.texture.needsUpdate=true;}
     }
   }
   function syncOverlay(v) {
@@ -1895,11 +1884,14 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   }
   $('distanceAgent').onchange=()=>{app.selected=$('distanceAgent').value;app.selPane=app.view;distanceStamp='';};
   function sizePlaceLabels(v, pane, camera, viewportHeight, minFont) {
-    if(!viewportHeight||!camera.isOrthographicCamera)return;
+    if(!viewportHeight||camera.top===undefined)return;
     const pixelsPerUnit=viewportHeight/(camera.top-camera.bottom);
+    // Zoomed out, full cards would cover the town: show small pins until there is room for the cards.
+    const compact=minFont>=5&&3.4*pixelsPerUnit<118;
+    if(compact!==!!v.compactBadges){v.compactBadges=compact;syncBadges(v);}
     for(const badge of v.badges.values()){
-      const width=T.MathUtils.clamp(3.4*pixelsPerUnit,minFont<5?30:128,minFont<5?60:190)/pixelsPerUnit;
-      badge.scale.set(width,width*badge.userData.canvas.height/160,1);
+      const cw=badge.userData.canvas.width,width=(compact?T.MathUtils.clamp(1.3*pixelsPerUnit,40,52):T.MathUtils.clamp(3.4*pixelsPerUnit,minFont<5?30:128,minFont<5?60:190))/pixelsPerUnit;
+      badge.scale.set(width,width*badge.userData.canvas.height/cw,1);
       badge.position.y=badge.userData.anchorY+badge.scale.y/2;
     }
   }

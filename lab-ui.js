@@ -164,5 +164,15 @@
       .replace(/\bK-\d+\b/g,'🤖').replace(/\bR-\d+\b/g,'🐀').replace(/\bP-\d+\b/g,'🚶')
       .replace(/\b(?:delivery dogs?|robots?)\b/gi,'🤖').replace(/\brats?\b/gi,'🐀').replace(/\bpedestrians?\b/gi,'🚶');
   }
-  return {heatColor,EventFeed,eventText,ComparisonHistory,comparisonConfig,paintPlaceLabel,paintOrderBadge,paintBuildingOrders,agentDisplayName};
+  // Zoomed-out form of an order card: a small pin with the food icon and how many orders wait there.
+  function paintOrderPin(canvas, heading, total, urgent, foodId){
+    const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height,rect=(c,x,y,ww,hh)=>{ctx.fillStyle=c;ctx.fillRect(x,y,ww,hh);};
+    ctx.clearRect(0,0,w,h);ctx.imageSmoothingEnabled=false;
+    const bh=h-9;rect('#344f68',2,0,w-4,bh);rect('#344f68',0,2,w,bh-4);
+    rect(urgent?'#ffe4da':'#fff9e9',3,3,w-6,bh-6);rect(heading==='PICKUP'?'#9fdcc6':urgent?'#f2a58f':'#b9d2f4',3,3,w-6,5);
+    for(let k=0;k<5;k++)rect('#344f68',w/2-5+k,bh+k,10-k*2,1);for(let k=0;k<4;k++)rect(urgent?'#ffe4da':'#fff9e9',w/2-4+k,bh-1+k,8-k*2,1);
+    paintFood(ctx,5,11,foodId);
+    badgeText(ctx,String(total),29,12,2,urgent?'#b55748':'#344f68');
+  }
+  return {heatColor,EventFeed,eventText,ComparisonHistory,comparisonConfig,paintPlaceLabel,paintOrderBadge,paintBuildingOrders,paintOrderPin,agentDisplayName};
 });

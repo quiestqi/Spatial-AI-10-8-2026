@@ -2,7 +2,7 @@
 'use strict';const host=document.getElementById('map');
 if(!window.THREE){window.show3DError('The 3D engine could not load. Check your connection and reload.');return}
 try{
-const T=THREE,scene=new T.Scene();scene.background=new T.Color('#ffffff');const camera=new T.OrthographicCamera(-30,30,30,-30,.1,200);const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;host.replaceChildren(renderer.domElement);renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();window.show3DError('The browser interrupted 3D rendering. Close extra 3D tabs and reload the simulation.');});renderer.domElement.addEventListener('webglcontextrestored',()=>location.reload());
+const T=THREE,scene=new T.Scene();scene.background=new T.Color('#ffffff');const camera=new T.PerspectiveCamera(24,1,.5,400);camera.top=30;camera.bottom=-30;camera.left=-30;camera.right=30;const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;host.replaceChildren(renderer.domElement);renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();window.show3DError('The browser interrupted 3D rendering. Close extra 3D tabs and reload the simulation.');});renderer.domElement.addEventListener('webglcontextrestored',()=>location.reload());
 scene.add(new T.HemisphereLight(0xffffff,0xb5c2da,1.9));const sun=new T.DirectionalLight(0xffffff,2.1);sun.position.set(-30,60,25);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-32,right:32,top:32,bottom:-32});sun.shadow.bias=-.001;scene.add(sun);
 const city=new T.Group();scene.add(city);const tiles=[],buildings=[],sites=[],route=new T.Group();city.add(route);let sim=window.citySimulation,snapshot=sim.snapshot(),angle=.65,zoom=1,drag=null,target=new T.Vector3(0,0,0),lastPos=null;
 const W=sim.W,H=sim.H,CX=(W-1)/2,CZ=(H-1)/2;let follow=false;const material=c=>new T.MeshStandardMaterial({color:c,roughness:.82});const materials={road:material('#e1e7f1'),unknown:material('#f2f4f9'),grass:material('#d3dced'),base:material('#bccce5'),robot:material('#f8fafc'),dark:material('#1d4d90'),white:material('#ffffff'),glass:material('#2c5a99')};
@@ -331,7 +331,7 @@ function updateCamera(view){
  const width=Math.max(1,host.clientWidth),height=Math.max(1,host.clientHeight);
  // Insets: screen areas covered by panels. The town is framed in the free area; the frustum still covers the whole canvas.
  const inset=window.labCameraInsets?.()||{left:0,right:0,top:0,bottom:0},freeW=Math.max(1,width-inset.left-inset.right),freeH=Math.max(1,height-inset.top-inset.bottom);
- const aspect=freeW/freeH,fit=Math.max((W+H)*.26+3,((W+H)*.36+1)/aspect);
+ const aspect=freeW/freeH,fit=Math.max((W+H)*.23+2.5,((W+H)*.315+1)/aspect);
  const cameraZoom=view?.zoom??zoom;
  const showLabels=!view?.closeup;
  const center=view?.target??target;
@@ -340,10 +340,15 @@ function updateCamera(view){
  camera.right=unit*(width/2-offX);
  camera.top=unit*(height/2+offY);
  camera.bottom=-unit*(height/2-offY);
- camera.position.set(center.x+Math.sin(angle)*62,(window.agentView?.active()&&window.labApp?.view==='surface'?42:62)+center.y,center.z+Math.cos(angle)*62);
+ // A narrow-angle perspective camera: the isometric feel stays, but near things are a little larger than far ones.
+ // left/right/top/bottom keep the frustum size at the target, which the label and speech-bubble sizing use.
+ const dir=new T.Vector3(Math.sin(angle)*62,(window.agentView?.active()&&window.labApp?.view==='surface'?42:62),Math.cos(angle)*62).normalize();
+ const extent=camera.top-camera.bottom,dist=extent/2/Math.tan(T.MathUtils.degToRad(12)),near=Math.max(.5,dist-90),far=dist+120;
+ camera.position.copy(center).addScaledVector(dir,dist);camera.near=near;camera.far=far;
  camera.lookAt(center);
  camera.updateMatrixWorld();
- camera.updateProjectionMatrix();
+ const k=near/dist;camera.projectionMatrix.makePerspective(camera.left*k,camera.right*k,camera.top*k,camera.bottom*k,near,far);
+ camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
  if(width!==renderWidth||height!==renderHeight){
   renderer.setSize(width,height,false);
   renderWidth=width;
