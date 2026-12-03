@@ -11,3 +11,7 @@ const bot=exact.robots[0];bot.energy=100;for(let n=0;n<1200;n++)exact.tick();ass
 bot.energy=0;bot.state='charging';bot.busy=100;for(let n=0;n<10;n++)exact.tick();assert.equal(bot.energy,100,'Empty to full takes five simulated seconds');
 const saved=L.cloneMap({...L.townMap(),chargers:[32],ordersPerBatch:1});assert.deepEqual(saved.chargers,[32]);assert.equal(saved.ordersPerBatch,1);
 console.log('PASS: exact five-second recharge, ten-minute endurance, saved charging stations and one-order minimum.');
+const spaced=new L.LabSim(L.townMap());assert.equal(spaced.chargers.length,3);
+for(const cell of spaced.chargers){const p=spaced.P(cell);assert(!spaced.buildings.some(b=>b.door===cell));for(const {block:b}of spaced.buildings){const dx=Math.max(b.x-.5-p.x,0,p.x-(b.x+b.w-.5)),dy=Math.max(b.y-.5-p.y,0,p.y-(b.y+b.d-.5));assert(Math.hypot(dx,dy)>=1.5,'Default charger leaves room beside buildings');}assert(spaced.restaurants.some(r=>spaced.search(r.door,(i,j)=>spaced.surfaceCost('robot',i,j,L.RULES.robot.speed),i=>i===cell)));}
+const custom=L.townMap();custom.chargers=[spaced.restaurants[0].door];assert.deepEqual(new L.LabSim(custom).chargers,custom.chargers,'Player placement is preserved');
+console.log('PASS: three reachable default chargers with building clearance; explicit player placements stay unchanged.');

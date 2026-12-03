@@ -1,0 +1,11 @@
+(function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory(require('./flower-assets.js'));else root.DeliveryFlowers=factory(root.DeliveryFlowerAssets);})(typeof window!=='undefined'?window:globalThis,function(assets){
+'use strict';
+const caches=new WeakMap();
+function catalog(T){if(caches.has(T))return caches.get(T);const materials=assets.map(a=>{const bytes=typeof Buffer!=='undefined'?Uint8Array.from(Buffer.from(a.rgba,'base64')):Uint8Array.from(atob(a.rgba),c=>c.charCodeAt(0));const texture=new T.DataTexture(bytes,a.width,a.height,T.RGBAFormat);texture.colorSpace=T.SRGBColorSpace;texture.magFilter=T.NearestFilter;texture.minFilter=T.NearestFilter;texture.needsUpdate=true;return new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,alphaTest:.28,depthWrite:true});});const result={materials,plane:new T.PlaneGeometry(1,1),stem:new T.BoxGeometry(1,1,1),green:new T.MeshBasicMaterial({color:'#74aa8d'})};caches.set(T,result);return result;}
+function create(T,flowers){const group=new T.Group();group.name='unoutlined-flower-pack';group.userData.flowerPack=true;const c=catalog(T),pose=new T.Object3D();
+ for(let variant=0;variant<3;variant++){const rows=flowers.filter(f=>f.variant===variant);if(!rows.length)continue;const heads=new T.InstancedMesh(c.plane,c.materials[variant],rows.length);heads.userData.noOutline=true;
+ rows.forEach((f,i)=>{pose.position.set(f.x,f.y+f.height,f.z);pose.rotation.set(-Math.PI/2+.20,f.phase,0);pose.scale.set(f.size,f.size,1);pose.updateMatrix();heads.setMatrixAt(i,pose.matrix);});group.add(heads);}
+ if(flowers.length){const stems=new T.InstancedMesh(c.stem,c.green,flowers.length),leaves=new T.InstancedMesh(c.plane,c.materials[3],flowers.length*2);stems.userData.noOutline=leaves.userData.noOutline=true;
+ flowers.forEach((f,i)=>{pose.position.set(f.x,f.y+f.height/2,f.z);pose.rotation.set(0,0,0);pose.scale.set(.022,f.height,.022);pose.updateMatrix();stems.setMatrixAt(i,pose.matrix);for(let k=0;k<2;k++){pose.position.set(f.x+(k?1:-1)*.045,f.y+f.height*.45,f.z);pose.rotation.set(-Math.PI/3,0,(k?1:-1)*.65);pose.scale.set(.09,.18,1);pose.updateMatrix();leaves.setMatrixAt(i*2+k,pose.matrix);}});group.add(stems,leaves);}
+ return group;}
+return {create,catalog};});

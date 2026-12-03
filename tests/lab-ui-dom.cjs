@@ -7,7 +7,7 @@ const {window}=parseHTML(fs.readFileSync(root+'/index.html','utf8'));const docum
 Object.defineProperty(window.HTMLSelectElement.prototype,'value',{get(){return this._value??this.querySelector('option[selected]')?.value??this.querySelector('option')?.value??''},set(value){this._value=String(value)},configurable:true});
 Object.defineProperty(window.HTMLSelectElement.prototype,'options',{get(){return this.querySelectorAll('option')},configurable:true});
 window.HTMLCanvasElement.prototype.getContext=function(){if(!this._ctx){const canvas=this;this._ctx=new Proxy({canvas,fillRect(){canvas._draws=(canvas._draws||0)+1},createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},createLinearGradient(){return {addColorStop(){}}},measureText(text){return {width:text.length*24}}},{get(o,k){return k in o?o[k]:()=>{}}})}return this._ctx};
-window.BluehavenBuildings=require(root+'/pixel-buildings.js');window.BluehavenDiorama=require(root+'/diorama.js');window.BluehavenLab=L;window.BluehavenLabUI=UI;
+window.DeliveryConceptBuildings=require(root+'/concept-buildings.js');window.DeliveryFlowers=require(root+'/pixel-flowers.js');window.BluehavenBuildings=require(root+'/pixel-buildings.js');window.BluehavenDiorama=require(root+'/diorama.js');window.BluehavenLab=L;window.BluehavenLabUI=UI;
 const context={window,document,BluehavenTerrain:require(root+'/terrain.js'),T,console,URL,Blob,setTimeout:()=>1,clearTimeout(){}};vm.createContext(context);vm.runInContext(fs.readFileSync(root+'/lab-skin.js','utf8'),context);vm.runInContext(fs.readFileSync(root+'/lab3d-view.js','utf8'),context);
 const scene=new T.Scene(),city=new T.Group();scene.add(city);
 const previewStore=new Map();window.localStorage={getItem:k=>previewStore.get(k)||null,setItem:(k,v)=>previewStore.set(k,v)};
@@ -28,7 +28,7 @@ const view=window.attachAgentsView({T,city,sim,bot:model(),rat:model(),pedestria
 const $=id=>document.getElementById(id),app=window.labApp;
 window.HTMLCanvasElement.prototype.toDataURL=()=> 'data:image/webp;base64,CURRENT';
 let artTarget=null,artReads=0;
-const artRenderer={getRenderTarget:()=>artTarget,setRenderTarget:t=>{artTarget=t},readRenderTargetPixels(t,x,y,w,h,p){p.fill(255);artReads++},render(){}};
+const artRenderer={getRenderTarget:()=>artTarget,setRenderTarget:t=>{artTarget=t},readRenderTargetPixels(t,x,y,w,h,p){assert(t.stencilBuffer,'Thumbnail and historical preview targets need stencil masking');p.fill(255);artReads++},render(){}};
 const beforeArtTime=app.V.S.sim.time;
 view.render(artRenderer,scene,new T.OrthographicCamera(-20,20,20,-20,.1,200));
 const refreshedArt=JSON.parse(previewStore.get('bluehaven-comparisons-v1')).previous;
@@ -301,3 +301,57 @@ assert(app.V.S.models.get(chargedBot.id).intent.userData.text.includes('Charging
 assert(document.querySelector('.agent-battery progress'));
 assert.equal($('orderRate').textContent,String(app.V.S.map.ordersPerBatch||10));
 console.log('PASS: player-placed charging station persists after Save, appears in city count and scene, charging HUD and detailed battery bar.');
+// Native-frame positions interpolate between simulation ticks at the new default 1x pace.
+assert.equal($('speed').value,'650');assert.equal($('speed').options[0].textContent,'Normal 1×');
+const smoothV=app.V.S,smoothBot=smoothV.sim.robots[0];smoothBot.move=null;smoothBot.state='idle';
+const sx=smoothBot.x,sy=smoothBot.y;smoothV.sim.startMove(smoothBot,smoothV.sim.idx(sx+1,sy),2);smoothBot.move.t=.5;
+smoothV.renderFrom=new Map([[smoothBot.id,{x:sx,y:sy,z:0,layer:'surface'}]]);app.running=true;
+smoothV.acc=.125;view.render(overviewRenderer,scene,previewCamera);const x1=smoothV.models.get(smoothBot.id).model.position.x;
+smoothV.acc=.375;view.render(overviewRenderer,scene,previewCamera);const x2=smoothV.models.get(smoothBot.id).model.position.x;
+assert(Math.abs((x2-x1)-.125)<1e-8,'Movement advances between fixed simulation updates');app.running=false;
+console.log('PASS: default 1x label and continuous frame interpolation between fixed simulation ticks.');
+// Pixel holes and underground outlines share the screen-space stepped edge renderer.
+assert(app.V.S.underEdges.isGroup);assert(app.V.S.underRegionMeshes.length>0);assert(app.V.S.underDecorOutline.userData.pixelOutline);
+const holeIndex=app.V.S.sim.map.surface.findIndex(s=>s==='road');const hp=app.V.S.sim.P(holeIndex);
+app.V.S.sim.holes.set(holeIndex,{...hp,at:0,by:'test'});view.frame(400000,0);
+const holeMeshes=app.V.S.holes.get('h'+holeIndex)[0].children;
+assert(holeMeshes.some(o=>o.geometry?.type==='BoxGeometry'));
+assert(!holeMeshes.some(o=>['CircleGeometry','TorusGeometry','SphereGeometry'].includes(o.geometry?.type)));
+const fills=[];const pin={width:48,height:40,getContext:()=>({clearRect(){},fillText(){},fillRect(x,y,w,h){fills.push({x,y,w,h,color:this.fillStyle})}})};
+UI.paintOrderPin(pin,'DELIVERY',2,false,1,.5);
+const mask=fills.find(r=>r.color==='#cadcf7');assert(mask);assert(mask.y>3);assert(mask.h>0&&mask.h<25);
+console.log('PASS: outlined underground cells/decor, voxel holes, and top-down remaining-time mask below crisp card content.');
+// Scroll every pickup/delivery order without zooming the map; focus sidebar entries on their customer.
+const orderSim=app.V.S.sim,baseOrder=orderSim.orders[0];
+orderSim.orders=Array.from({length:8},(_,i)=>({...baseOrder,id:'SC'+i,status:'waiting',deadline:orderSim.time+200+i,robot:null}));
+view.frame(500000,0);view.render(overviewRenderer,scene,previewCamera);
+assert.equal(document.querySelectorAll('#labOrders [data-order]').length,8,'All active orders are listed');
+const pickupKey='pickup:'+baseOrder.restaurant.id;
+for(let i=0;i<10;i++)assert(view.scrollOrders({intersectObjects:()=>[{object:app.V.S.badges.get(pickupKey)}]},100));
+const lastPage=app.V.S.badges.get(pickupKey);assert.equal(lastPage.userData.offset,5);assert(!lastPage.userData.compact);assert(lastPage.userData.text.includes('SC7'));
+assert.equal(view.scrollOrders({intersectObjects:()=>[]},100),false,'Wheel outside cards remains available for zoom');
+let focused=null;window.focusLabLocation=point=>focused=point;
+const lastOrderButton=document.querySelector('#labOrders [data-order="SC7"]');$('labOrders').onclick({target:lastOrderButton.querySelector('span')});
+assert(focused);const houseBlock=baseOrder.house.block;
+assert.equal(focused.x,houseBlock.x+(houseBlock.w-1)/2);assert.equal(app.V.S.expandedBadge,'delivery:'+baseOrder.house.id);
+assert(app.V.S.badges.get(app.V.S.expandedBadge).userData.text.includes('SC7'));
+console.log('PASS: all orders listed, pickup-card wheel scrolling to final order, bounded offsets, zoom passthrough and sidebar order-to-customer focus.');
+// Underground regions use independent outer-only masks; banks use full-cell continuous strips.
+const undergroundPairs=app.V.S.underEdges.children;
+assert(undergroundPairs.length>0);for(let i=0;i<undergroundPairs.length;i+=2){const fill=undergroundPairs[i],edge=undergroundPairs[i+1];assert.equal(fill.material.stencilRef,edge.material.stencilRef);assert(edge.userData.silhouetteOnly);assert.equal(edge.material.stencilFunc,T.NotEqualStencilFunc);assert(fill.userData.cells.length===fill.geometry.attributes.position.count);}
+assert.equal(new Set(app.V.S.underRegionMeshes.map(m=>m.material.stencilRef)).size,app.V.S.underRegionMeshes.length);
+const shore=app.V.S.groundDetails;assert.equal(shore.name,'continuous-water-bank');assert(shore.children[1].userData.silhouetteOnly);assert.equal(shore.children[0].material.stencilRef,shore.children[1].material.stencilRef);
+let boundaries=0;const sm=app.V.S.map,wet=i=>['water','bridge'].includes(sm.surface[i]);
+for(let y=0;y<sm.h;y++)for(let x=0;x<sm.w;x++)if(!wet(y*sm.w+x))for(const [dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const xx=x+dx,yy=y+dy;if(xx>=0&&xx<sm.w&&yy>=0&&yy<sm.h&&wet(yy*sm.w+xx))boundaries++;}
+assert.equal(shore.children[0].geometry.attributes.position.count,boundaries*36,'One continuous strip replaces four separately outlined stones');
+console.log('PASS: independent contiguous underground regions and continuous shore strips with exterior-only outlines.');
+// Delete tool removes clicked roofs, clears footprints, and supports charging stations.
+$('labEdit').onclick();$('deleteBuilding').onclick();assert.equal($('deleteBuilding').getAttribute('aria-pressed'),'true');
+const beforeDelete=app.V.E.map.blocks.length,deletedBlock=app.V.E.map.blocks[0],roofMesh=app.V.E.customBuildings.children[0].children[0];
+view.pick({intersectObjects:()=>[{object:roofMesh}],intersectObject:()=>[]});
+assert.equal(app.V.E.map.blocks.length,beforeDelete-1);assert.equal(app.V.E.map.surface[deletedBlock.y*L.RULES.W+deletedBlock.x],'road');
+assert.equal(app.V.E.customBuildings.children.length,beforeDelete-1);view.undoEdit();assert.equal(app.V.E.map.blocks.length,beforeDelete);
+const beforeStations=app.V.E.sim.chargers.length,stationMesh=app.V.E.chargerModels.children[0].children[0];
+view.pick({intersectObjects:()=>[{object:stationMesh}],intersectObject:()=>[]});assert.equal(app.V.E.sim.chargers.length,beforeStations-1);
+view.undoEdit();assert.equal(app.V.E.sim.chargers.length,beforeStations);
+console.log('PASS: full-width Delete tool, roof picking, footprint clearing, charging-station deletion and undo.');

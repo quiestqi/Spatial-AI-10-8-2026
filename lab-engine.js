@@ -413,10 +413,25 @@ class LabSim {
     this.fleet = { risk: new Float32Array(this.n), holeField: new Float32Array(this.n), knownHoles: new Set(), sightings: 0 };
     this.colony = { food: new Float32Array(this.n), danger: new Float32Array(this.n) };
     this.orders=[];this.orderCount=0;this.nextOrderBatch=1;this.archived={delivered:0,stolen:0,timeout:0,deliveryTime:0};
-    this.benchmarkOrders=[];this.benchmarkResult=null;this.makeOrders(); this.spawn(); this.chargers=(this.map.chargers||this.restaurants.slice(0,3).map(r=>r.door)).filter(i=>WALKABLE[this.map.surface[i]]);this.map.chargers=this.chargers.slice();for(const a of this.robots)a.energy=100;
+    this.benchmarkOrders=[];this.benchmarkResult=null;this.makeOrders(); this.spawn(); this.chargers=(this.map.chargers||this.defaultChargers()).filter(i=>WALKABLE[this.map.surface[i]]);this.map.chargers=this.chargers.slice();for(const a of this.robots)a.energy=100;
     return this;
   }
 
+  defaultChargers(){
+    const chosen=[],entrances=new Set(this.buildings.map(b=>b.door));
+    const clearance=p=>Math.min(...this.buildings.map(b=>{const block=b.block;if(block){const dx=Math.max(block.x-.5-p.x,0,p.x-(block.x+block.w-.5)),dy=Math.max(block.y-.5-p.y,0,p.y-(block.y+block.d-.5));return Math.hypot(dx,dy);}return Math.hypot(p.x-b.x,p.y-b.y)-.5;}));
+    for(const restaurant of this.restaurants.slice(0,3)){
+      const candidates=[];
+      for(let i=0;i<this.n;i++)if(['road','grass'].includes(this.map.surface[i])&&!entrances.has(i)){
+        const p=this.P(i),gap=clearance(p);if(gap<.8||chosen.some(j=>euclid(p,this.P(j))<2.5))continue;
+        candidates.push({i,score:manhattan(p,restaurant.doorP)+Math.max(0,1.6-gap)*100,gap});
+      }
+      candidates.sort((a,b)=>a.score-b.score||a.i-b.i);
+      const site=candidates.find(c=>this.search(restaurant.door,(i,j)=>this.surfaceCost('robot',i,j,RULES.robot.speed),i=>i===c.i));
+      if(site)chosen.push(site.i);
+    }
+    return chosen;
+  }
   makeOrders(batch=0) {
     const rng = mulberry32(this.orderSeed * 7919 + 13 + batch*104729), O = RULES.order, count=this.map.ordersPerBatch||O.count, times = [];
     for (let k = 0; k < count; k++) times.push(10 + rng() * (O.window - 10));
@@ -425,7 +440,7 @@ class LabSim {
       const t=time+batch*RULES.order.window;
       const r = rng(); if (!this.houses.length || !this.restaurants.length) return null;
       const house = this.houses[Math.floor(r * this.houses.length)];
-      const rest = this.restaurants.slice().sort((a, b) => manhattan(a.doorP, house.doorP) - manhattan(b.doorP, house.doorP) || a.i - b.i)[0];
+      const rest = this.restaurants[Math.floor(rng() * this.restaurants.length)];
       return { id: 'O' + String(batch*count+k + 1).padStart(2, '0'), house, restaurant: rest, createdAt: Math.round(t * 2) / 2, deadline: Math.round(t * 2) / 2 + O.patience,
         status: 'scheduled', robot: null, pickedAt: null, doneAt: null, unreachable: false, checkAt: 0 };
     }).filter(Boolean);
@@ -606,8 +621,28 @@ class LabSim {
   }
 
   /* ---- Orders and dispatch ---- */
+  robotOrders(a) {
+    const orders=this.orders.filter(o=>o.robot===a.id&&(o.status==='assigned'||o.status==='carrying'));
+    if(a.order && !FINAL[a.order.status] && !orders.includes(a.order))orders.push(a.order);
+    return orders;
+  }
+  syncRobotLoad(a) {
+    const orders=this.robotOrders(a);a.orders=orders.map(o=>o.id);a.meals=orders.filter(o=>o.status==='carrying').map(o=>o.id);
+    a.carrying=a.meals.length>0;
+    if(a.order&&!orders.includes(a.order))a.order=null;
+    return orders;
+  }
+  nextRobotOrder(a) {
+    const start=this.idx(a.x,a.y),orders=this.syncRobotLoad(a),candidates=[];
+    for(const o of orders){const goal=o.status==='carrying'?o.house.door:o.restaurant.door;
+      const plan=this.search(start,(i,j)=>this.surfaceCost('robot',i,j,RULES.robot.speed)*(a.carrying?1+RULES.robot.riskWeight*this.robotRisk(j):1),i=>i===goal);
+      if(plan)candidates.push({o,cost:plan.cost});
+    }
+    candidates.sort((a,b)=>a.cost-b.cost||a.o.deadline-b.o.deadline||a.o.id.localeCompare(b.o.id));
+    return candidates[0]?.o||null;
+  }
   finishOrder(o, status) {
-    if(FINAL[o.status])return;
+    if(!o||FINAL[o.status])return;
     o.status = status; o.doneAt = this.time;
     if(this.benchmarkOrders.length<20){
       this.benchmarkOrders.push({status,latency:o.doneAt-o.createdAt});
@@ -617,7 +652,7 @@ class LabSim {
         this.benchmarkResult=Object.freeze({...metrics,fitness:fitness(metrics)});
       }
     }
-    if (o.robot) { const r = this.agents.find(a => a.id === o.robot); if (r && r.order === o) { r.order = null; r.state = 'idle'; r.path = []; r.navigation = null; r.carrying = false; } }
+    if(o.robot){const r=this.robots.find(a=>a.id===o.robot);if(r){if(r.order===o){r.order=null;r.path=[];r.navigation=null;if(!['charging','toCharge'].includes(r.state))r.state='idle';}this.syncRobotLoad(r);}}
   }
   updateOrders() {
     for (const o of this.orders) {
@@ -628,11 +663,11 @@ class LabSim {
     }
     for (const o of this.orders) {
       if (o.status !== 'waiting' || this.time < o.checkAt) continue;
-      const idle = this.robots.filter(r => !r.order && r.state!=='charging' && r.state!=='toCharge' && (r.energy??100)>20).sort((a, b) => manhattan(a, o.restaurant.doorP) - manhattan(b, o.restaurant.doorP) || (a.id < b.id ? -1 : 1));
+      const idle = this.robots.filter(r => r.state!=='charging' && r.state!=='toCharge' && (r.energy??100)>20).sort((a, b) => manhattan(a, o.restaurant.doorP) - manhattan(b, o.restaurant.doorP) || (a.id < b.id ? -1 : 1));
       let assigned = false;
       for (const r of idle) {
-        if (this.robotPath(r, o.restaurant.door) && this.search(o.restaurant.door, (i, j) => this.surfaceCost('robot', i, j, 1), i => i === o.house.door)) {
-          o.status = 'assigned'; o.robot = r.id; o.unreachable = false; r.order = o; r.state = 'toRestaurant'; r.path = []; assigned = true;
+        if (this.search(this.idx(r.x,r.y),(i,j)=>this.surfaceCost('robot',i,j,RULES.robot.speed),i=>i===o.restaurant.door) && this.search(o.restaurant.door, (i, j) => this.surfaceCost('robot', i, j, 1), i => i === o.house.door)) {
+          o.status = 'assigned'; o.robot = r.id; o.unreachable = false; this.syncRobotLoad(r); assigned = true;
           this.event('assign', r.id + ' takes ' + o.id, [r]); break;
         }
       }
@@ -643,9 +678,11 @@ class LabSim {
   /* ---- Agent decisions; called only when an agent is between cells and not busy ---- */
   thinkRobot(a) {
     a.navigation=null;
-    const here = this.idx(a.x, a.y), o = a.order;
+    const here = this.idx(a.x, a.y);
+    const o=this.nextRobotOrder(a);a.order=o;
+    if(!['charging','toCharge'].includes(a.state))a.state=o?(o.status==='carrying'?'delivering':'toRestaurant'):'idle';
     let goal = null;
-    if(this.chargers.length && ((a.energy??100)<=0 || (!o&&(a.energy??100)<25) || a.state==='toCharge' || a.state==='charging')){
+    if(this.chargers.length && ((a.energy??100)<=0 || (!this.robotOrders(a).length&&(a.energy??100)<25) || a.state==='toCharge' || a.state==='charging')){
       goal=this.chargers.slice().sort((i,j)=>manhattan(a,this.P(i))-manhattan(a,this.P(j)))[0];a.state='toCharge';
       if(here===goal){a.state='charging';this.rememberRoute(a,{goal,path:[]});a.busy=RULES.tick;a.busyKind='charge';return;}
     }
@@ -656,9 +693,9 @@ class LabSim {
     if (goal == null) { a.busy = RULES.tick; a.busyKind = 'wait'; return; }
     if (here === goal) {
       this.rememberRoute(a,{goal,path:[]});
-      if (o && a.state === 'toRestaurant') { a.busy = RULES.robot.prepTime; a.busyKind = 'pickup'; this.icon(a, '🍱 PICKUP', 2); }
+      if (o && a.state === 'toRestaurant') { a.pickupOrder=o.id;a.busy = RULES.robot.prepTime; a.busyKind = 'pickup'; this.icon(a, '🍱 PICKUP', 2); }
       else if (o && a.state === 'delivering') {
-        this.finishOrder(o,'delivered'); a.order = null; a.carrying = false; a.state = 'idle';
+        this.finishOrder(o,'delivered');this.syncRobotLoad(a);a.state='idle';
         this.icon(a, '✓ DELIVERED', 2); this.event('delivery', a.id + ' delivered ' + o.id + ' in ' + Math.round(o.doneAt - o.createdAt) + 's', [a], o.house.doorP);
       } else { a.busy = 1; a.busyKind = 'wait'; }
       return;
@@ -677,9 +714,10 @@ class LabSim {
     this.startMove(a, next, this.surfaceCost('robot', here, next, RULES.robot.speed * boost));
   }
   finishRobotBusy(a) {
-    if (a.busyKind === 'pickup' && a.order && a.order.status === 'assigned') {
-      a.order.status = 'carrying'; a.order.pickedAt = this.time; a.carrying = true; a.state = 'delivering';
-      this.event('pickup', a.id + ' picked up ' + a.order.id, [a]);
+    const order=this.robotOrders(a).find(o=>o.id===a.pickupOrder)||a.order;
+    if(a.busyKind==='pickup'&&order?.status==='assigned'){
+      order.status='carrying';order.pickedAt=this.time;a.pickupOrder=null;this.syncRobotLoad(a);a.state='delivering';
+      this.event('pickup',a.id+' picked up '+order.id,[a]);
     }
   }
 
@@ -826,7 +864,8 @@ class LabSim {
     for (const d of this.robots) for (const r of this.rats) {
       const id = 'steal:' + r.id + ':' + d.id;
       if (!d.carrying || r.state !== 'forage' || r.carrying || !this.ready(id) || !this.touching(d, r)) continue;
-      const o = d.order, c = this.cellOf(d), i = this.idx(c.x, c.y);
+      const o=this.robotOrders(d).filter(o=>o.status==='carrying').sort((a,b)=>(a.pickedAt??0)-(b.pickedAt??0)||a.id.localeCompare(b.id))[0],c=this.cellOf(d),i=this.idx(c.x,c.y);
+      if(!o)continue;
       if (this.restaurantDoors.has(i)) continue; // Staff guard the doorstep: no theft on a restaurant door cell.
       this.contacts.set(id, this.time + RULES.contact.cooldown);
       this.finishOrder(o, 'stolen'); r.carrying = true; this.stats.thefts++;

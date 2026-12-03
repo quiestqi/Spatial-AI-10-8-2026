@@ -9,7 +9,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   const pct = v => v == null ? '—' : Math.round(v * 100) + '%', secs = v => v == null ? '—' : Math.round(v) + ' s';
   const UI = window.BluehavenLabUI, pixelActors = window.BluehavenPixels;
   const displayTownName=map=>(map?.name||'Delivery City').replace(/Bluehaven/g,'Delivery City');
-  const ART_REVISION='delivery-scene-v2|'+[...document.querySelectorAll('script[src]')].map(s=>s.getAttribute('src')).filter(src=>/art-style|building-assets|pixel-buildings|pixel-agents|lab3d-view|city3d|lab-skin|diorama/.test(src)).join('|');
+  const ART_REVISION='delivery-scene-v2|'+[...document.querySelectorAll('script[src]')].map(s=>s.getAttribute('src')).filter(src=>/art-style|building-assets|pixel-buildings|concept-buildings|pixel-agents|lab3d-view|city3d|lab-skin|diorama/.test(src)).join('|');
   const ACTIVE = { waiting: 1, assigned: 1, carrying: 1 };
   const app = { enabled: true, running: false, tab: 'sim', view: 'surface', layer: 'surface', selected: null, followRobot: null, selPane: 'surface', cell: null };
   window.labApp = app; window.agentsApp = app; // the legacy city-life loop pauses while the lab is on
@@ -109,7 +109,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       if (mesh.material.transparent) setGlassHeight(mesh, bounds.min.y, bounds.max.y - bounds.min.y);
     });
   }
-  const architecture = window.BluehavenBuildings.createCatalog(T);
+  const architecture = (window.DeliveryConceptBuildings||window.BluehavenBuildings).createCatalog(T);
   for (const building of buildings) {
     const block=blocksByName.get(building.userData.name);if(!block)continue;
     for(const child of [...building.children]){if(child.isSprite)disposeSprite(child);building.remove(child);}
@@ -138,7 +138,8 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     return bounds;
   }
   function buildCustomBuildings(v) {
-    v.customBuildings.clear(); // Catalog templates own shared geometry and materials.
+    v.customBuildings.traverse(o=>{if(o.material?.userData.privateOutline)o.material.dispose();});
+    v.customBuildings.clear(); // Shared geometry stays cached; per-building masks are released.
     v.facades=[];
     for (const block of v.map.blocks || []) {
       const model=architecture.create(block);
@@ -333,6 +334,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       <div class="lab-model-cards" role="group" aria-label="Building models"><button type="button" id="placeCharger" aria-pressed="false"><span style="font-size:48px">⚡</span><span>Charging station</span></button>${buildStyles.map(style =>
         '<button type="button" data-model="' + style.kind + '" aria-pressed="false"><canvas aria-hidden="true" width="' + thumbWidth +
         '" height="' + thumbHeight + '"></canvas><span>' + style.label + '</span></button>').join('')}</div>
+      <button type="button" id="deleteBuilding" data-tool="delete-building" aria-pressed="false" style="width:100%;margin-top:8px">Delete</button>
       <h4>Water</h4><div class="lab-tools" data-group="g"></div>
     </div>
     <div class="lab-under-tools"><h4>Underground</h4><div class="lab-tools" data-group="u"></div></div>
@@ -667,14 +669,14 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   function sprite(w, h, sw, sh) { const c = document.createElement('canvas'); c.width = w; c.height = h; const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; const s = new T.Sprite(new T.SpriteMaterial({ map: tx, depthTest: false })); s.scale.set(sw, sh, 1); s.renderOrder = 20; s.userData = { canvas: c, texture: tx }; return s; }
   function tagText(s, text, color) { if (s.userData.text === text) return; s.userData.text = text; const c = s.userData.canvas, ctx = c.getContext('2d'); ctx.clearRect(0, 0, c.width, c.height); ctx.fillStyle = '#ffffffef'; ctx.beginPath(); ctx.roundRect(4, 4, c.width - 8, c.height - 8, 24); ctx.fill(); ctx.fillStyle = color; ctx.font = '600 ' + Math.round(c.height * .3) + 'px system-ui, Apple Color Emoji'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, c.width / 2, c.height / 2 + 2, c.width - 24); s.userData.texture.needsUpdate = true; }
   function robotSpeech(agent, sim) {
-    let destination=agent.carrying?(agent.order?.house?.block&&architecture.category(agent.order.house.block)==='office'?'Office':'Home'):agent.order?'Pickup':null;
+    let destination=agent.order?.status==='carrying'?(agent.order?.house?.block&&architecture.category(agent.order.house.block)==='office'?'Office':'Home'):agent.order?'Pickup':null;
     const goal=agent.navigation?.goal;
     if(!agent.order&&goal&&(goal.x!==agent.x||goal.y!==agent.y))destination='Pickup';
     const name=UI.agentDisplayName(agent.id);return destination?name+' → '+destination:name;
   }
   function intentLabel(a,m) {
     if(!m)return 'No active target';
-    let purpose=a.type==='robot'?(a.state==='toCharge'||a.state==='charging'?'Recharge':a.carrying?'Deliver order':'Pick up meal'):a.type==='person'?(a.state==='chase'?'Chase rat':a.state==='toHole'?'Fill hole':'Walking'):
+    let purpose=a.type==='robot'?(a.state==='toCharge'||a.state==='charging'?'Recharge':a.order?.status==='carrying'?'Deliver order':a.order?'Pick up meal':'Waiting'):a.type==='person'?(a.state==='chase'?'Chase rat':a.state==='toHole'?'Fill hole':'Walking'):
       ({toHole:'Find tunnel',toDig:'Dig hole',return:'Return home',flee:'Escape',nest:'Return home',home:'Return home',forage:'Find food'}[a.state]||'Exploring');
     return purpose+' · '+Math.round(m.goal.x)+','+Math.round(m.goal.y)+(m.goal.layer==='under'?' · Underground':'');
   }
@@ -682,6 +684,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const metric=sim.distanceMetrics(a),lines=[UI.agentDisplayName(a.id)+' · '+intentLabel(a,metric),
       'Euclidean '+(metric?metric.straight.toFixed(1)+' m':'—'),
       'Route '+(metric?(metric.route==null?'No route':metric.route.toFixed(1)+' m'):'—')];
+    if(a.type==='robot'){const tasks=sim.robotOrders(a);lines.push('Orders '+tasks.length+' · Meals '+tasks.filter(o=>o.status==='carrying').length);}
     if(a.type==='robot')lines.push((a.state==='charging'?'Charging':'Battery')+' '+Math.round(a.energy??100)+'%');
     const s=m.intent,key=lines.join('|');
     if(s.userData.text!==key){
@@ -690,11 +693,11 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       ctx.fillStyle=artPalette.cream;ctx.fillRect(5,5,c.width-10,c.height-10);ctx.fillStyle=artPalette.water;ctx.fillRect(5,5,c.width-10,25);
       ctx.font='18px "Jersey 25", monospace';ctx.textAlign='left';ctx.textBaseline='middle';
       lines.forEach((line,i)=>{ctx.fillStyle=i===1?'#b16a20':i===2?'#4778cf':artPalette.outline;ctx.fillText(line,12,17+i*23,c.width-24);});
-      if(a.type==='robot'){ctx.fillStyle=artPalette.outline;ctx.fillRect(12,100,296,10);ctx.fillStyle=artPalette.green;ctx.fillRect(14,102,292*(a.energy??100)/100,6);}
+      if(a.type==='robot'){ctx.fillStyle=artPalette.outline;ctx.fillRect(12,133,296,10);ctx.fillStyle=artPalette.green;ctx.fillRect(14,135,292*(a.energy??100)/100,6);}
       s.userData.texture.needsUpdate=true;
     }
-    const px=viewportHeight/(camera.top-camera.bottom),height=110/px;
-    s.scale.set(height*320/120,height,1);s.center.set(.5,0);
+    const px=viewportHeight/(camera.top-camera.bottom),height=(a.type==='robot'?140:110)/px;
+    s.scale.set(height*320/150,height,1);s.center.set(.5,0);
     s.position.copy(m.display).addScaledVector(new T.Vector3().setFromMatrixColumn(camera.matrixWorld,1),(a.type==='rat'?.8:1.4)*m.displayScale);
   }
   const speechLines = {
@@ -786,7 +789,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     s.userData.texture.needsUpdate = true;
   }
   function disposeSprite(s) { s.material.map.dispose(); s.material.dispose(); }
-  function disposeTree(o) { o.traverse(c => { if (c.isSprite) disposeSprite(c); else if (c.geometry && !c.userData.shared) c.geometry.dispose(); }); }
+  function disposeTree(o) { o.traverse(c => { if (c.isSprite) disposeSprite(c); else if (c.geometry && !c.userData.shared) c.geometry.dispose();if(c.material?.userData.privateOutline)c.material.dispose(); }); }
 
   const skirtMat = new T.MeshBasicMaterial({color:artPalette.soil}), overlayMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   // Shape the rock faces in the render passes without moving the simulation grid.
@@ -897,7 +900,9 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const underDepth = new T.InstancedMesh(underGeometry, underDepthMat, N);
     underDepth.instanceMatrix = v.underCells.instanceMatrix;
     underDepth.renderOrder = 1;
-    v.under.add(underDepth, v.underCells);
+    v.underCells.visible=false;underDepth.visible=false;
+    v.underEdges=new T.Group();v.underEdges.name='outlined-underground-regions';
+    v.under.add(underDepth,v.underCells,v.underEdges);
     v.underHoles = new T.Group(); v.under.add(v.underHoles); v.nestSigns = new T.Group(); v.under.add(v.nestSigns);
     v.underCells.setColorAt(0, col.set('#fff'));
     return v;
@@ -933,11 +938,11 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       const i=y*W+x;
       if(!wet(i))for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
         const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H||!wet(yy*W+xx))continue;
-        for(let k=0;k<4;k++)add(x-CX+dx*.45+(dy?(k-1.5)*.25:0),-.07,y-CZ+dy*.45+(dx?(k-1.5)*.25:0),dx?.15:.235,.22,dy?.15:.235,k%2?Dio.C.stone:Dio.C.stone2);
+        add(x-CX+dx*.46,-.025,y-CZ+dy*.46,dx?.14:1.02,.15,dy?.14:1.02,Dio.C.stone);
       }
     }
     cube.dispose();const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));geometry.computeVertexNormals();
-    const mesh=new T.Mesh(geometry,groundDetailMaterial),edge=Art.outline(T,geometry);edge.userData.shared=false;detail.add(mesh,edge);
+    const shore=Art.isolateOutline(T,Art.silhouetteFill(T,groundDetailMaterial),Art.silhouette(T,geometry,{details:true})),mesh=new T.Mesh(geometry,shore.material),edge=shore.edge;mesh.renderOrder=1;edge.userData.shared=false;detail.name='continuous-water-bank';detail.add(mesh,edge);
     const blocks=map.blocks||[],shadows=new T.InstancedMesh(new T.PlaneGeometry(1,1),pixelShadowMaterial,Math.max(1,blocks.length)),pose=new T.Object3D();shadows.count=blocks.length;
     blocks.forEach((b,i)=>{pose.position.set(b.x+(b.w-1)/2-CX+.15,.009,b.y+(b.d-1)/2-CZ-.1);pose.rotation.x=-Math.PI/2;pose.scale.set(b.w*.84,b.d*.84,1);pose.updateMatrix();shadows.setMatrixAt(i,pose.matrix);});detail.add(shadows);
     v.groundDetails=detail;v.surface.add(detail);
@@ -998,7 +1003,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const islandKey = edgeKey.join(',');
     if (v.islandKey !== islandKey) {
       if (v.island) { v.surface.remove(v.island); v.island.userData.dispose(); }
-      v.island = Dio.buildIsland(T, { W, H, CX, CZ, material: dioMat, rim: 2, bottom: -2.4, isWater: wetCell, edgeHeight });
+      v.island = Dio.buildIsland(T, { W, H, CX, CZ, material: dioMat, rim: 1, bottom: -.75, isWater: wetCell, edgeHeight });
       v.islandKey = islandKey; v.surface.add(v.island);
     }
   }
@@ -1026,7 +1031,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   const flowerPalettes=[['#ffffff','#fff3c4','#ffffff'],['#ffe08a','#ffffff','#fff3c4']];
   const foliageColors=[Dio.C.grass,Dio.C.grassDark,Dio.C.grassLight];
   function buildPlanting(v) {
-    for (const batch of v.planting.children) batch.dispose();
+    for(const batch of v.planting.children){if(batch.userData.ownedPixelEdges)batch.geometry.dispose();if(batch.isInstancedMesh)batch.dispose();else batch.traverse(o=>{if(o.isInstancedMesh)o.dispose();});}
     v.planting.clear();
     const batches = new Map();
     const ground = (x, y) => terrainSurfaceHeight(v, x, y);
@@ -1063,6 +1068,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     }
 
     // Irregular clusters keep their color palette as they spread across nearby lawn cells.
+    const flowerInstances=[];
     const patches = [];
     for (const {i, x, y} of lawn) {
       if (variation(i, 15) > .085 || patches.some(p => Math.hypot(x - p.x, y - p.y) < 2.6)) continue;
@@ -1088,14 +1094,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
         const px = x + Math.cos(angle) * radius, py = y + Math.sin(angle) * radius;
         const base = ground(px, py), h = .20 + variation(i, k + 6) * .18;
         const size = .115 + variation(i, k + 25) * .055;
-        plant('stem', artPalette.greenDark, px, py, base + h / 2, .032, h, .032);
-        plant('round', leaves, px - Math.cos(angle) * .055, py - Math.sin(angle) * .055, base + h * .46, .15, .075, .115);
-        for (let p = 0; p < 3; p++) {
-          const petalAngle = angle + p * Math.PI * 2 / 3;
-          const fx = px + Math.cos(petalAngle) * size * .39, fy = py + Math.sin(petalAngle) * size * .39;
-          plant('round', colors[(k + i) % colors.length], fx, fy, base + h, size, size * .75, size);
-        }
-        plant('round', '#fff3df', px, py, base + h + size * .31, size * .42, size * .36, size * .42);
+        flowerInstances.push({x:px-CX,z:py-CZ,y:base,height:h,size:Math.max(.24,size*2.1),phase:angle,variant:Math.floor(variation(i,k+29)*3)});
       }
     }
     for (const {i, x, y} of lawn) {
@@ -1103,6 +1102,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       const s = .38 + variation(i, 22) * .16;
       plant('bush', '#ffffff', x, y, ground(x, y) + s * .3, s, s * .78, s);
     }
+    const flowers=window.DeliveryFlowers?.create(T,flowerInstances);if(flowers)v.planting.add(flowers);
     trees.forEach(([x, y], i) => {
       const base = ground(x, y), leaf = foliageColors[i % foliageColors.length];
       const size = .89 + (i % 3) * .12;
@@ -1110,7 +1110,8 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       plant('crown', '#ffffff', x, y, base + .85 * size, .98 * size, .98 * size, .98 * size);
     });
     for (const [shape, plants] of batches) {
-      const batch = new T.InstancedMesh(plantShapes[shape], plantingMaterial, plants.length),shell=new T.InstancedMesh(plantShapes[shape],plantingOutlineMaterial,plants.length);
+      const pixelEdges=Art.silhouette(T,plantShapes[shape],{details:true});
+      const batch=new T.InstancedMesh(plantShapes[shape],plantingMaterial,plants.length),shell=new T.InstancedMesh(pixelEdges.geometry,pixelEdges.material,plants.length);shell.userData.ownedPixelEdges=true;shell.renderOrder=2;batch.renderOrder=1;Art.silhouetteFill(T,batch.material);
       batch.castShadow = batch.receiveShadow = false;
       plants.forEach(({color, x, y, h, w, tall, d}, i) => {
         dummy.position.set(x - CX, h, y - CZ);
@@ -1118,7 +1119,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
         dummy.updateMatrix();
         batch.setMatrixAt(i, dummy.matrix);
         batch.setColorAt(i, col.set(color));
-        dummy.scale.multiplyScalar(1.055);dummy.updateMatrix();shell.setMatrixAt(i,dummy.matrix);
+        shell.setMatrixAt(i,dummy.matrix);
       });
       v.planting.add(shell,batch);
     }
@@ -1138,6 +1139,20 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     }
   }
   function underTop(sim, i) { return UNDER[sim.under[i]]?.[1] ?? 0; }
+  function buildUnderRegions(v){
+    disposeTree(v.underEdges);v.underEdges.clear();v.underRegionMeshes=[];
+    const seen=new Set(),cube=new T.BoxGeometry(1,1,1),p=cube.attributes.position,n=cube.attributes.normal;
+    for(let start=0;start<N;start++){
+      if(seen.has(start))continue;const kind=v.sim.under[start],cells=[start];seen.add(start);
+      for(let k=0;k<cells.length;k++)for(const j of v.sim.neighbors(cells[k]))if(!seen.has(j)&&v.sim.under[j]===kind){seen.add(j);cells.push(j);}
+      const positions=[],colors=[],cellIndices=[];
+      for(const cell of cells){const x=cell%W-CX,z=Math.floor(cell/W)-CZ,[color,top,bottom]=UNDER[kind]||UNDER.soil,c=new T.Color(color);
+        for(let k=0;k<cube.index.count;k++){const i=cube.index.getX(k),shade=n.getY(i)>.5?1:n.getX(i)>.5?.88:.94;positions.push(p.getX(i)+x,p.getY(i)*(top-bottom)+(top+bottom)/2,p.getZ(i)+z);colors.push(c.r*shade,c.g*shade,c.b*shade);cellIndices.push(cell);}
+      }
+      const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));geometry.computeVertexNormals();
+      const base=new T.MeshBasicMaterial({vertexColors:true}),pair=Art.isolateOutline(T,Art.silhouetteFill(T,base),Art.silhouette(T,geometry,{details:true})),mesh=new T.Mesh(geometry,pair.material);base.dispose();mesh.renderOrder=1;mesh.userData.cells=cellIndices;mesh.userData.underKind=kind;pair.edge.userData.shared=false;v.underEdges.add(mesh,pair.edge);v.underRegionMeshes.push(mesh);
+    }cube.dispose();
+  }
   function buildUnder(v) {
     const sim = v.sim, textureClass = v.underCells.geometry.getAttribute('layerTextureClass');
     for (let i = 0; i < N; i++) {
@@ -1147,10 +1162,11 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       col.set(c); col.offsetHSL(0, 0, (rnd - .5) * .025); v.underCells.setColorAt(i, col);
       textureClass.setXY(i, k === 'rock' ? 1 : 0, k === 'water' ? 1 : 0);
     }
-    textureClass.needsUpdate = true;
+    textureClass.needsUpdate = true;buildUnderRegions(v);
+    if(v.underDecorOutline){v.under.remove(v.underDecorOutline);disposeTree(v.underDecorOutline);}
     if (v.underDecor) { v.under.remove(v.underDecor); v.underDecor.geometry.dispose(); }
     v.underDecor = Dio.buildUnderDecor(T, { sim, map: v.map, W, H, CX, CZ, material: dioMat, blocks: v.map.blocks || [], underTop: i => underTop(sim, i) });
-    v.under.add(v.underDecor);
+    const decoration=Art.isolateOutline(T,Art.silhouetteFill(T,dioMat),Art.silhouette(T,v.underDecor.geometry,{details:true}));v.underDecor.material=decoration.material;v.underDecor.renderOrder=1;v.underDecorOutline=decoration.edge;v.underDecorOutline.userData.shared=false;v.under.add(v.underDecor,v.underDecorOutline);
     v.underCells.instanceMatrix.needsUpdate = true; v.underCells.instanceColor.needsUpdate = true; v.underKey = sim.under.join('');
     if (!v.footprintKey || v.footprintKey !== v.map._key) { // outlines of the buildings above, for orientation
       v.footprintKey = v.map._key; if (v.footprints) { v.under.remove(v.footprints); v.footprints.geometry.dispose(); }
@@ -1183,7 +1199,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       bubble.material.toneMapped = false;
       bubble.userData.texture.minFilter = bubble.userData.texture.magFilter = T.NearestFilter;
       bubble.userData.texture.generateMipmaps = false;
-      const intent=sprite(320,120,4,1.5);intent.material.toneMapped=false;intent.renderOrder=110;
+      const intent=sprite(320,150,4,1.875);intent.material.toneMapped=false;intent.renderOrder=110;
       intent.userData.texture.minFilter=intent.userData.texture.magFilter=T.NearestFilter;intent.userData.texture.generateMipmaps=false;
       v.agents.add(model, bubble,intent);
       if (name) v.agents.add(name);
@@ -1199,7 +1215,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   function buildChargers(v){
     if(v.chargerModels){disposeTree(v.chargerModels);v.surface.remove(v.chargerModels);}
     const group=new T.Group();group.name='robot-charging-stations';v.chargerModels=group;v.surface.add(group);
-    for(const cell of v.sim.chargers){const p=v.sim.P(cell),station=new T.Group();station.position.set(p.x-CX,surfaceY(v,p),p.y-CZ);station.scale.setScalar(1.55);
+    for(const cell of v.sim.chargers){const p=v.sim.P(cell),station=new T.Group();station.position.set(p.x-CX,surfaceY(v,p),p.y-CZ);station.scale.setScalar(1.55);station.userData.chargerCell=cell;
       const box=(w,h,d,x,y,z,color)=>{const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshBasicMaterial({color}));mesh.position.set(x,y,z);station.add(mesh);};
       box(.85,.08,.85,0,.04,0,artPalette.outline);box(.69,.035,.69,0,.10,0,artPalette.green);
       box(.34,.8,.23,0,.43,-.34,artPalette.outline);box(.25,.68,.25,0,.43,-.34,artPalette.cream);
@@ -1212,7 +1228,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   function simOptions(){return {continuous:true,orderSeed:runOrderSeed,agentSeed:runOrderSeed+4,learning:true};}
   function loadVisual(v, map, {archive=true}={}) {
     if(v.key==='S')comparison.beforeLoad(v,archive);
-    v.map = L.cloneMap(map); v.map.elev=v.map.elev.map((h,i)=>['bridge','stairs'].includes(v.map.surface[i])?h:0); v.map._key = ++mapSerial; v.sim = new L.LabSim(v.map, simOptions()); v.acc = 0;
+    v.map = L.cloneMap(map); v.map.elev=v.map.elev.map((h,i)=>['bridge','stairs'].includes(v.map.surface[i])?h:0); v.map._key = ++mapSerial; v.sim = new L.LabSim(v.map, simOptions()); v.acc = 0;v.renderFrom=null;v.badgeScroll=new Map();v.expandedBadge=null;
     v.riverCenter = null;
     buildTerrain(v); v.propSites = fitRiverProps(v);
     buildRiverVisual(v); buildPlanting(v); buildFoundations(v); buildCustomBuildings(v); buildUnder(v); buildSigns(v); buildChargers(v); buildModels(v);
@@ -1230,14 +1246,18 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     for (const [k, o] of want) {
       if (v.holes.has(k)) continue; const g = new T.Group(), top = terrainSurfaceHeight(v, o.h.x, o.h.y), parts = [g];
       if (o.kind === 'hole') {
-        const d = new T.Mesh(new T.CircleGeometry(.27, 20), holeMat); d.rotation.x = -Math.PI / 2; d.position.y = .03; g.add(d);
-        const rim = new T.Mesh(new T.TorusGeometry(.29, .06, 6, 20), rimMat); rim.rotation.x = Math.PI / 2; rim.position.y = .035; g.add(rim);
-        for (let s = 0; s < 4; s++) { const clod = new T.Mesh(new T.SphereGeometry(.07, 6, 5), rimMat); const a = s * 1.7 + o.i; clod.position.set(Math.cos(a) * .42, .04, Math.sin(a) * .42); g.add(clod); }
-        const u = new T.Group(), ut = underTop(sim, o.i);
-        const ring = new T.Mesh(new T.TorusGeometry(.3, .06, 6, 20), rimMat); ring.rotation.x = Math.PI / 2; ring.position.y = ut + .02; u.add(ring);
-        const beam = new T.Mesh(new T.CylinderGeometry(.22, .3, 1.6, 14, 1, true), beamMat); beam.position.y = ut + .8; u.add(beam);
+        const voxel=(group,x,y,z,w,h,depth,material)=>{const geometry=new T.BoxGeometry(w,h,depth),mesh=new T.Mesh(geometry,material),edge=Art.outline(T,geometry);mesh.position.set(x,y,z);edge.position.copy(mesh.position);edge.userData.shared=false;group.add(mesh,edge);};
+        voxel(g,0,.025,0,.48,.035,.48,holeMat);
+        for(let i=0;i<4;i++)for(const side of [-1,1]){
+          voxel(g,(i-1.5)*.15,.055,side*.30,.145,.09,.12,rimMat);
+          voxel(g,side*.30,.055,(i-1.5)*.15,.12,.09,.145,rimMat);
+        }
+        for(let i=0;i<4;i++){const angle=i*1.7+o.i;voxel(g,Math.cos(angle)*.44,.065,Math.sin(angle)*.44,.10,.10,.10,rimMat);}
+        const u=new T.Group(),ut=underTop(sim,o.i);
+        for(const side of [-1,1]){voxel(u,side*.3,ut+.04,0,.12,.08,.7,rimMat);voxel(u,0,ut+.04,side*.3,.5,.08,.12,rimMat);}
+        voxel(u,0,ut+.8,0,.44,1.6,.44,beamMat);
         u.position.set(o.h.x - CX, 0, o.h.y - CZ); v.underHoles.add(u); parts.push(u);
-      } else { const c = new T.Mesh(new T.CylinderGeometry(.27, .31, .08, 14), plugMat); c.position.y = .04; g.add(c); }
+      } else { const geometry=new T.BoxGeometry(.6,.08,.6),c=new T.Mesh(geometry,plugMat),edge=Art.outline(T,geometry);c.position.y=.04;edge.position.y=.04;g.add(c,edge); }
       g.position.set(o.h.x - CX, top, o.h.y - CZ); v.holeGroup.add(g); v.holes.set(k, parts);
     }
   }
@@ -1252,15 +1272,16 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     for(const [id,s] of v.badges)if(!groups.has(id)){v.signGroup.remove(s);disposeSprite(s);v.badges.delete(id);}
     for(const [key,{building,pickup,orders}] of groups){
       orders.sort((a,b)=>a.deadline-b.deadline);
-      const rows=orders.slice(0,3).map(o=>{
+      v.badgeScroll??=new Map();const offset=Math.min(v.badgeScroll.get(key)||0,Math.max(0,orders.length-3));v.badgeScroll.set(key,offset);
+      const rows=orders.slice(offset,offset+3).map(o=>{
         const left=Math.max(0,o.deadline-v.sim.time),seconds=Math.ceil(left);
         const clock=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
-        const robot=v.sim.robots.find(a=>a.order===o);
-        const preparing=pickup&&robot?.busyKind==='pickup'&&robot.busy>0;
+        const robot=v.sim.robots.find(a=>a.id===o.robot);
+        const preparing=pickup&&robot?.busyKind==='pickup'&&robot.pickupOrder===o.id&&robot.busy>0;
         return {id:o.id,status:o.status,label:pickup?(preparing?'PREPARING':'READY'):clock,remaining:preparing?1-robot.busy/R.robot.prepTime:Math.min(1,left/R.order.patience)};
       });
-      const heading=pickup?'PICKUP':'DELIVERY',compact=!!v.compactBadges,urgent=!pickup&&rows.some(r=>r.remaining<.25);
-      const text=JSON.stringify([heading,rows,orders.length,compact]);let s=v.badges.get(key);
+      const heading=pickup?'PICKUP':'DELIVERY',compact=!!v.compactBadges&&v.expandedBadge!==key,urgent=!pickup&&rows.some(r=>r.remaining<.25);
+      const text=JSON.stringify([heading,rows,orders.length,compact,offset]);let s=v.badges.get(key);
       const cw=compact?48:160,ch=compact?40:28+rows.length*35+(orders.length>rows.length?10:0);
       if(s&&(s.userData.canvas.height!==ch||s.userData.canvas.width!==cw)){v.signGroup.remove(s);disposeSprite(s);v.badges.delete(key);s=null;}
       if(!s){
@@ -1269,7 +1290,8 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
         s.position.set(blk.x+(blk.w-1)/2-CX,v.map.elev[blk.y*W+blk.x]*U*VZ+roof+.7+s.scale.y/2,blk.y+(blk.d-1)/2-CZ);
         s.userData.anchorY=s.position.y-s.scale.y/2;s.userData.building=building.name;s.userData.pickup=pickup;v.signGroup.add(s);v.badges.set(key,s);
       }
-      if(s.userData.text!==text){s.userData.text=text;if(compact)UI.paintOrderPin(s.userData.canvas,heading,orders.length,urgent,Number(String(rows[0].id).replace(/\D/g,''))||0);else UI.paintBuildingOrders(s.userData.canvas,heading,rows,orders.length);s.userData.texture.needsUpdate=true;}
+      s.userData.badgeKey=key;s.userData.compact=compact;s.userData.orderTotal=orders.length;s.userData.offset=offset;
+      if(s.userData.text!==text){s.userData.text=text;if(compact)UI.paintOrderPin(s.userData.canvas,heading,orders.length,urgent,Number(String(rows[0].id).replace(/\D/g,''))||0,Math.min(...orders.map(o=>Math.max(0,(o.deadline-v.sim.time)/R.order.patience))));else UI.paintBuildingOrders(s.userData.canvas,heading,rows,orders.length,offset);s.userData.texture.needsUpdate=true;}
     }
   }
   function syncOverlay(v) {
@@ -1293,6 +1315,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       const base=new T.Color((UNDER[v.sim.under[i]] || UNDER.soil)[0]);const [r,g,b,a]=UI.heatColor(v.sim,v.map,app.layer,i,maxE);
       if(a)base.lerp(new T.Color(r,g,b),a);v.underCells.setColorAt(i,base);
     }if(v.underCells.instanceColor)v.underCells.instanceColor.needsUpdate=true;
+    for(const mesh of v.underRegionMeshes||[]){const colors=mesh.geometry.attributes.color,n=mesh.geometry.attributes.normal,c=new T.Color();mesh.userData.cells.forEach((cell,i)=>{v.underCells.getColorAt(cell,c);const shade=n.getY(i)>.5?1:n.getX(i)>.5?.88:.94;colors.setXYZ(i,c.r*shade,c.g*shade,c.b*shade);});colors.needsUpdate=true;}
   }
   function drawHeatmaps(){
     const v=app.tab==='build'?V.E:V.S;if(!v.map||!v.sim)return;
@@ -1371,10 +1394,16 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     pixels.position.set((c * dx - s * dy) / scale, .015 + lift / scale, (s * dx + c * dy) / scale);
     pixels.scale.copy(pixelScale).multiplyScalar(m.displayScale);
   }
+  function renderPosition(v,a){
+    const current=v.sim.pos(a),previous=v.renderFrom?.get(a.id);
+    if(!app.running||v.key!=='S'||!previous)return current;
+    const t=T.MathUtils.clamp(v.acc/R.tick,0,1);
+    return {...current,x:previous.x+(current.x-previous.x)*t,y:previous.y+(current.y-previous.y)*t,z:previous.z+(current.z-previous.z)*t};
+  }
   function placeAgents(v, pane, now, camera, viewportHeight, showRobotGoal) {
     const sim = v.sim, speechSlots = [];
     for (const a of sim.agents) {
-      const m = v.models.get(a.id); if (!m) continue; const p = sim.pos(a);
+      const m = v.models.get(a.id); if (!m) continue; const p = renderPosition(v,a);
       const show = pane === 'surface' ? p.layer === 'surface' : a.type === 'rat' && p.layer === 'under';
       let y;
       if (pane === 'surface') y = surfaceY(v, p) + (a.move && a.move.fl !== a.move.tl ? (p.layer === 'surface' ? -.35 * (1 - Math.abs(p.f - .5) * 2) : 0) : 0);
@@ -1412,11 +1441,22 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     $('mDelivered').textContent=m.delivered;$('mStolen').textContent=m.stolen;$('mTimeout').textContent=m.timeout;
     $('mSr').textContent=pct(m.successRate);$('mAv').textContent=secs(m.avgTime);
     $('mDug').textContent=m.holesDug;$('mThefts').textContent=m.thefts;$('mShoos').textContent=m.shoos;$('mPlugged').textContent=m.holesPlugged;Skin.updatePerformance(v.sim,R.order.patience);
-    const act = v.sim.orders.filter(o => ACTIVE[o.status]).sort((a, b) => a.deadline - b.deadline).slice(0, 6);
+    const act = v.sim.orders.filter(o => ACTIVE[o.status]).sort((a, b) => a.deadline - b.deadline);
     $('labOrders').innerHTML = act.map(o => { const left = Math.max(0, o.deadline - v.sim.time), f = left / R.order.patience;
-      return '<div class="lab-order' + (f < .25 ? ' low' : '') + '"><span>' + o.id + ' · ' + o.house.name + ' · ' + (o.status === 'waiting' ? 'waiting' + (o.unreachable ? ' ⚠ unreachable' : '') : UI.agentDisplayName(o.robot) + (o.status === 'carrying' ? ' delivering' : ' to pickup')) + '</span><span class="b"><i style="width:' + Math.round(f * 100) + '%"></i></span><span class="t">' + Math.ceil(left) + 's</span></div>'; }).join('') || '<span style="color:#6a7a90">No active orders.</span>';
+      return '<button type="button" data-order="'+o.id+'" class="lab-order' + (f < .25 ? ' low' : '') + '"><span>' + o.id + ' · ' + o.house.name + ' · ' + (o.status === 'waiting' ? 'waiting' + (o.unreachable ? ' ⚠ unreachable' : '') : UI.agentDisplayName(o.robot) + (o.status === 'carrying' ? ' delivering' : ' to pickup')) + '</span><span class="b"><i style="width:' + Math.round(f * 100) + '%"></i></span><span class="t">' + Math.ceil(left) + 's</span></button>'; }).join('') || '<span style="color:#6a7a90">No active orders.</span>';
     comparison.update();drawHeatmaps();
   }
+  function focusOrder(id){
+    const order=V.S.sim.orders.find(o=>o.id===id);if(!order)return;
+    if(app.tab==='build')return;
+    setTab('sim');setView('surface');
+    const block=order.house.block,p=block?{x:block.x+(block.w-1)/2,y:block.y+(block.d-1)/2}:order.house.doorP;
+    V.S.expandedBadge='delivery:'+order.house.id;V.S.badgeScroll??=new Map();
+    const related=V.S.sim.orders.filter(o=>ACTIVE[o.status]&&o.house.id===order.house.id).sort((a,b)=>a.deadline-b.deadline);
+    V.S.badgeScroll.set(V.S.expandedBadge,Math.max(0,related.findIndex(o=>o.id===id)));syncBadges(V.S);
+    window.focusLabLocation?.({...p,height:block?architecture.roofHeight(block)/2:0});
+  }
+  $('labOrders').onclick=event=>{const row=event.target.closest('[data-order]');if(row)focusOrder(row.dataset.order);};
   function loadTown(map,options={}) { if(app.tab==='build')setTab('sim'); loadVisual(V.S, map,options); app.running = false; app.selected = null; app.followRobot = null; app.cell = null; syncCounts(); control(); refreshSim(true); }
   function generateRun(map,randomized=false){
     const editing=app.tab==='build',current=editing?V.E.map:V.S.map;
@@ -1463,7 +1503,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   $('labLayer').onchange=()=>{app.layer=$('labLayer').value;for(const v of Object.values(V)){v.overlayLayer=null;syncOverlay(v)}};
 
   /* ================= header controls ================= */
-  function speed() { return $('speed').value === '160' ? 15 : $('speed').value === '1200' ? 1 : 4; }
+  function speed() { return $('speed').value === '160' ? 16 : $('speed').value === '1200' ? 8 : 4; }
   function control() {
     if (!app.enabled) return;
     $('play').textContent = app.running ? 'Pause' : 'Start';
@@ -1607,7 +1647,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     sun.position.set(-3, 6, 5);
     previewScene.add(sun, new T.HemisphereLight('#f7faff', '#b3c4df', 1.45));
     const previewCamera = new T.OrthographicCamera(-1, 1, 1, -1, .1, 30);
-    const target = new T.WebGLRenderTarget(thumbWidth, thumbHeight, { colorSpace: T.SRGBColorSpace });
+    const target = new T.WebGLRenderTarget(thumbWidth, thumbHeight, { colorSpace:T.SRGBColorSpace,depthBuffer:true,stencilBuffer:true });
     const originalTarget = renderer.getRenderTarget();
     const pixels = new Uint8Array(thumbWidth * thumbHeight * 4);
     const rowSize = thumbWidth * 4;
@@ -1634,7 +1674,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
         renderer.setRenderTarget(target);
         renderer.render(previewScene, previewCamera);
         renderer.readRenderTargetPixels(target, 0, 0, thumbWidth, thumbHeight, pixels);
-        previewScene.remove(model);
+        previewScene.remove(model);model.traverse(o=>{if(o.material?.userData.privateOutline)o.material.dispose();});
         const ctx = (style.kind==='bridge'?$('bridgeThumb'):modelCards[index].querySelector('canvas')).getContext('2d');
         const image = ctx.createImageData(thumbWidth, thumbHeight);
         for (let y = 0; y < thumbHeight; y++) {
@@ -1720,7 +1760,17 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     L.protectNests(map);
     commitEdit(map);
   }
+  function deleteBuildingAt(cx,cy){
+    const original=V.E.map,index=(original.blocks||[]).findIndex(b=>cx>=b.x&&cx<b.x+b.w&&cy>=b.y&&cy<b.y+b.d),cell=cy*W+cx;
+    const chargers=original.chargers||V.E.sim.chargers;
+    if(index<0&&!chargers.includes(cell))return;
+    const map=L.cloneMap(original);map.chargers=chargers.slice();
+    if(index>=0){const block=map.blocks.splice(index,1)[0];for(let y=block.y;y<block.y+block.d;y++)for(let x=block.x;x<block.x+block.w;x++){const i=y*W+x;map.surface[i]='road';map.elev[i]=0;if(map.under[i]==='nest')map.under[i]='soil';}}
+    else map.chargers=map.chargers.filter(i=>i!==cell);
+    commitEdit(map);
+  }
   function paint(cx,cy){
+    if(tool==='delete-building'){deleteBuildingAt(cx,cy);return;}
     if(tool==='charger'){
       const map=L.cloneMap(V.E.map),cell=cy*W+cx;
       if(!['road','grass'].includes(map.surface[cell]))return;
@@ -1804,7 +1854,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       const town={map,river,surface,under,riverCenter:null,sim:new L.LabSim(map)};buildTerrain(town);buildRiverVisual(town);buildChargers(town);
       for(const block of map.blocks||[]){const model=architecture.create(block);model.position.set(block.x+(block.w-1)/2-CX,0,block.y+(block.d-1)/2-CZ);stage.add(model);}
       const camera=new T.OrthographicCamera(-35.2,35.2,22,-22,.1,220);camera.position.set(43,60,53);camera.lookAt(0,0,0);camera.updateProjectionMatrix();
-      const target=new T.WebGLRenderTarget(384,240,{colorSpace:T.SRGBColorSpace}),previous=renderer.getRenderTarget();
+      const target=new T.WebGLRenderTarget(384,240,{colorSpace:T.SRGBColorSpace,depthBuffer:true,stencilBuffer:true}),previous=renderer.getRenderTarget();
       try{
         renderer.setRenderTarget(target);renderer.render(stage,camera);
         const pixels=new Uint8Array(384*240*4);renderer.readRenderTargetPixels(target,0,0,384,240,pixels);
@@ -1833,7 +1883,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   for(const slot of ['best','previous'])$('compare-'+slot).querySelector('button').onclick=()=>{
     const record=slot==='best'?history.bestFor(comparison.current.options):history.previous;if(!record)return;
     runOrderSeed=record.options.orderSeed||7;
-    loadTown(record.map,{archive:false});setTab('sim');setView('surface');
+    loadTown(record.map,{archive:false});$('speed').value='650';setTab('sim');setView('surface');
   };
 
   // The map fills the window behind the glass panels; the camera frames the town inside the free area between them.
@@ -1848,8 +1898,8 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   loadVisual(V.S, L.generateMap(12,{relief:0})); loadVisual(V.E, L.townMap());
   app.enabled=true;app.running=false;labRoot.visible=true;sim.pause();
   document.body.classList.add('agents-mode','lab-mode');
-  [...$('speed').options].forEach((option,index)=>option.textContent=['Normal 4×','Fast 15×','Slow 1×'][index]);
-  setTab('sim');setView('surface');$('labLayer').onchange();control();refreshSim(true);
+  [...$('speed').options].forEach((option,index)=>option.textContent=['Normal 1×','Fast 4×','Medium 2×'][index]);
+  $('speed').value='650';setTab('sim');setView('surface');$('labLayer').onchange();control();refreshSim(true);
 
   let slowAt = 0, uiAt = 0;
   function panes(){return [{v:app.tab==='build'?V.E:V.S,pane:app.view}]}
@@ -1890,7 +1940,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
     const compact=minFont>=5&&3.4*pixelsPerUnit<118;
     if(compact!==!!v.compactBadges){v.compactBadges=compact;syncBadges(v);}
     for(const badge of v.badges.values()){
-      const cw=badge.userData.canvas.width,width=(compact?T.MathUtils.clamp(1.3*pixelsPerUnit,40,52):T.MathUtils.clamp(3.4*pixelsPerUnit,minFont<5?30:128,minFont<5?60:190))/pixelsPerUnit;
+      const cw=badge.userData.canvas.width,width=(badge.userData.compact?T.MathUtils.clamp(1.3*pixelsPerUnit,40,52):T.MathUtils.clamp(3.4*pixelsPerUnit,minFont<5?30:128,minFont<5?60:190))/pixelsPerUnit;
       badge.scale.set(width,width*badge.userData.canvas.height/cw,1);
       badge.position.y=badge.userData.anchorY+badge.scale.y/2;
     }
@@ -1922,6 +1972,13 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
   }
   return {
     undoEdit,
+    scrollOrders(ray,delta){
+      if(app.view!=='surface'||!delta)return false;
+      const v=app.tab==='build'?V.E:V.S,hit=ray.intersectObjects([...v.badges.values()].filter(s=>s.visible),false)[0];
+      if(!hit)return false;const s=hit.object,key=s.userData.badgeKey;
+      v.badgeScroll??=new Map();v.expandedBadge=key;
+      v.badgeScroll.set(key,T.MathUtils.clamp((v.badgeScroll.get(key)||0)+Math.sign(delta),0,Math.max(0,s.userData.orderTotal-3)));syncBadges(v);return true;
+    },
     active: () => app.enabled, selected: chosenAgent, engine: null, encounterView: () => null,
     beginPaint(ray){
       if(app.tab!=='build'||app.view!=='surface'||!['water-brush','land-brush'].includes(tool))return false;
@@ -1942,7 +1999,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
         || robots[0];
       app.followRobot = robot?.id ?? null;
       if (robot) setView('surface');
-      return robot ? V.S.sim.pos(robot) : null;
+      return robot ? renderPosition(V.S,robot) : null;
     },
     stopFollowing() { app.followRobot = null; },
     hover(ray) {
@@ -1955,7 +2012,7 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       lastNow = now;
       animateFish(app.tab === 'build' ? V.E : V.S, now);
       if (app.running && app.tab !== 'build') {
-        const v = V.S; if (!v.sim.done) { v.acc += dt * speed(); let n = 0; while (v.acc >= R.tick && !v.sim.done && n++ < 400) { v.sim.tick(); v.acc -= R.tick; } }
+        const v = V.S; if (!v.sim.done) { v.acc += dt * speed(); let n = 0; while (v.acc >= R.tick && !v.sim.done && n++ < 400) { v.renderFrom=new Map(v.sim.agents.map(a=>[a.id,v.sim.pos(a)]));v.sim.tick(); v.acc -= R.tick; } }
         if (v.sim.done) { app.running = false; control(); }
       }
       if (now - slowAt > 250) { slowAt = now; for (const { v } of panes()) { syncSlow(v); v.overlayLayer = app.layer; } }
@@ -1973,6 +2030,13 @@ window.attachAgentsView = function ({ T, city, sim, bot, rat, pedestrians, CX, C
       pass(v, pane, lastNow); labRoot.updateMatrixWorld(true);
       let cell = null;
       try {
+        if(app.tab==='build'&&pane==='surface'&&tool==='delete-building'&&ray.intersectObjects){
+          const hit=ray.intersectObjects([v.customBuildings,v.chargerModels],true)[0];
+          if(hit){let object=hit.object;while(object&&!object.userData.block&&object.userData.chargerCell==null)object=object.parent;
+            if(object?.userData.block){deleteBuildingAt(object.userData.block.x,object.userData.block.y);return true;}
+            if(object?.userData.chargerCell!=null){const i=object.userData.chargerCell;deleteBuildingAt(i%W,Math.floor(i/W));return true;}
+          }
+        }
         if (app.tab !== 'build') {
           const hits = ray.intersectObjects([...v.models.values()].map(m => m.model).filter(m => m.visible), true);
           if (hits.length) { let o = hits[0].object; while (o && !o.userData.agentId) o = o.parent; if (o) { app.selected = o.userData.agentId; app.selPane = pane; app.cell = null;$('distanceAgent').value=app.selected;distanceStamp='';showDistances(v,pane,lastNow+101);return true; } }

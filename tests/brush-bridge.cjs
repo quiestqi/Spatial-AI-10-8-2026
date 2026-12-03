@@ -21,6 +21,6 @@ assert(L.planBridge(m,5,5).error,'Bridges require water');
 const town=blank();town.blocks=[{name:'Kitchen',x:1,y:1,w:2,d:2,role:'restaurant',kind:'shop'}, {name:'Office',x:5,y:1,w:2,d:2,role:'house',kind:'glass'}, {name:'Home',x:1,y:5,w:2,d:2,role:'house',kind:'rowhouse'}, {name:'Park',x:5,y:5,w:2,d:2,role:'facility',kind:'park'}, {name:'WC',x:8,y:5,w:2,d:2,role:'facility',kind:'toilet'}];
 L.paintBlocks(town);const sim=new L.LabSim(town);
 assert.equal(sim.houses.length,2);assert.equal(sim.restaurants.length,1);assert.equal(sim.buildings.filter(b=>b.type==='facility').length,2);
-assert.equal(sim.orders.length,20);assert(sim.orders.every(o=>['Office','Home'].includes(o.house.name)),'Infrastructure never generates orders');
+assert.equal(sim.orders.length,L.RULES.order.count);assert(sim.orders.every(o=>['Office','Home'].includes(o.house.name)),'Infrastructure never generates orders');
 const protectedStroke=L.paintWaterStroke(town,[{x:0,y:5},{x:10,y:5}]);assert.equal(protectedStroke.map.surface[5*11+5],'facility');
 console.log('PASS: continuous freehand strokes, fast-drag interpolation, no bounding-box fill, two bridge orientations, robot crossing, independent metadata, protected facilities and infrastructure excluded from orders.');

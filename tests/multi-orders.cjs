@@ -1,0 +1,24 @@
+const assert=require('assert/strict'),L=require('../lab-engine.js');
+const map=L.townMap();map.actorCounts={robot:1,person:0,rat:0};
+const sim=new L.LabSim(map);sim.chargers=[];
+const signatures=sim.orders.map(o=>o.restaurant.id);
+assert.deepEqual(signatures,new L.LabSim(map).orders.map(o=>o.restaurant.id));
+assert(new Set(signatures).size>1);
+assert(sim.orders.some(o=>o.restaurant!==sim.restaurants.slice().sort((a,b)=>Math.abs(a.doorP.x-o.house.doorP.x)+Math.abs(a.doorP.y-o.house.doorP.y)-Math.abs(b.doorP.x-o.house.doorP.x)-Math.abs(b.doorP.y-o.house.doorP.y))[0]),'Restaurant assignment is not nearest-only');
+const bot=sim.robots[0],restaurant=sim.restaurants[0];
+sim.orders=sim.orders.slice(0,3);sim.orders.forEach(o=>Object.assign(o,{restaurant,status:'waiting',createdAt:0,deadline:2000,checkAt:0,robot:null}));
+sim.updateOrders();assert(sim.orders.every(o=>o.robot===bot.id));assert.equal(sim.robotOrders(bot).length,3);
+Object.assign(bot,{x:restaurant.doorP.x,y:restaurant.doorP.y,move:null,busy:0});
+let maxLoad=0;for(let n=0;n<100;n++){sim.tick();maxLoad=Math.max(maxLoad,sim.robotOrders(bot).filter(o=>o.status==='carrying').length);if(maxLoad===3)break;}
+assert.equal(maxLoad,3,'One robot picks up three meals before delivery');
+const [first,second,third]=sim.orders;
+sim.finishOrder(first,'delivered');assert.equal(sim.robotOrders(bot).length,2);assert(bot.carrying);
+sim.finishOrder(second,'timeout');assert.equal(third.status,'carrying');assert(bot.carrying);
+sim.finishOrder(third,'delivered');assert.equal(sim.robotOrders(bot).length,0);assert(!bot.carrying);
+const theftMap=L.townMap();theftMap.actorCounts={robot:1,person:0,rat:1};const theft=new L.LabSim(theftMap),dog=theft.robots[0],rat=theft.rats[0];
+theft.orders=theft.orders.slice(0,2);theft.orders.forEach((o,i)=>Object.assign(o,{robot:dog.id,status:'carrying',pickedAt:i}));
+let cell=theft.map.surface.findIndex((s,i)=>s==='road'&&!theft.restaurantDoors.has(i));const p=theft.P(cell);
+Object.assign(dog,{...p,layer:'surface',move:null,order:theft.orders[0]});Object.assign(rat,{...p,layer:'surface',move:null,state:'forage',carrying:false});theft.syncRobotLoad(dog);theft.interactions();
+assert.equal(theft.orders.filter(o=>o.status==='stolen').length,1);assert.equal(theft.orders[1].status,'carrying');assert(dog.carrying);
+const door=theft.P(theft.restaurants[0].door);Object.assign(dog,door);Object.assign(rat,{...door,state:'forage',carrying:false});theft.contacts.clear();theft.interactions();assert.equal(theft.orders[1].status,'carrying','Restaurant protection remains active');
+console.log('PASS: seeded random restaurants, concurrent assignments, three carried meals, independent outcomes, one-meal theft and protected entrances.');

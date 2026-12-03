@@ -274,6 +274,15 @@ body.lab-mode .compare-glyph dl{min-width:0}
 body.lab-mode .compare-glyph svg{max-width:80px}
 `;
 const EDIT_FLOW_CSS = `
+body.lab-mode .lab-model-cards{grid-template-columns:repeat(2,minmax(0,1fr))!important;align-items:stretch}
+body.lab-mode .lab-model-cards button{font-size:18px!important;padding:7px!important;justify-content:flex-start;min-height:126px}
+body.lab-mode .lab-model-cards span{overflow-wrap:normal!important;word-break:normal!important;hyphens:none;line-height:1.12;text-align:center}
+@media(max-width:760px){body.lab-mode .lab-model-cards{grid-template-columns:1fr!important}}
+
+body.lab-mode #labOrdersPanel .lab-panel-scroll{min-height:0;overflow-y:auto!important;overscroll-behavior:contain;scrollbar-width:thin}
+body.lab-mode #labOrdersPanel button.lab-order{width:100%;text-align:left;background:transparent!important;border:0!important;border-bottom:1px solid #c8d7ce!important;box-shadow:none!important;cursor:pointer;font:inherit;color:inherit;white-space:normal;padding:6px 2px!important}
+body.lab-mode #labOrdersPanel button.lab-order:hover,body.lab-mode #labOrdersPanel button.lab-order:focus-visible{background:#def0e3!important;outline:2px solid #55748a}
+
 body.lab-mode .lab-order-volume{display:grid!important;grid-template-columns:minmax(0,1fr) 28px 42px 28px!important;align-items:center;margin:12px 0;gap:5px!important}
 body.lab-mode .lab-order-volume label{font-size:17px!important;text-transform:uppercase}
 body.lab-mode #orderRate{display:block;border:2px solid #55748a;background:#fff9eb;box-shadow:1px 2px #b1c4c4;text-align:center;font-size:20px;line-height:30px}

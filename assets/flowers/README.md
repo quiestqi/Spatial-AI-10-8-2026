@@ -1,0 +1,1 @@
+Flower textures derived from the user-provided flowers-pack-4/textures. Petal and leaf regions are cropped into transparent 64px textures; original colours are retained. The FBX is not used: these texture regions form lightweight 3D flower heads and leaves in pixel-flowers.js. Flowers have no outline pass.

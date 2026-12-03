@@ -127,7 +127,7 @@
       p('#fff4dc',5,17,10,2);p('#d49a66',3,3,1,7);p('#d49a66',7,2,1,8);
     }
   }
-  function paintBuildingOrders(canvas, heading, rows, total){
+  function paintBuildingOrders(canvas, heading, rows, total, offset=0){
     const ctx=canvas.getContext('2d'),w=canvas.width;
     const rect=(c,x,y,ww,hh)=>{ctx.fillStyle=c;ctx.fillRect(x,y,ww,hh);};
     ctx.clearRect(0,0,w,canvas.height);ctx.imageSmoothingEnabled=false;
@@ -152,7 +152,7 @@
       }
       for(let k=0;k<10;k++)rect(k<Math.ceil(row.remaining*10)?(row.remaining<.25?'#e6977b':'#76c6a7'):'#d9dfe4',33+k*11,y+23,9,3);
     });
-    if(total>rows.length)badgeText(ctx,'+'+(total-rows.length)+' MORE',8,canvas.height-10,1,'#526b83');
+    if(total>rows.length){badgeText(ctx,(offset+1)+'-'+(offset+rows.length)+' / '+total,8,canvas.height-10,1,'#526b83');const h=canvas.height-40;rect('#d9dfe4',155,25,2,h);rect('#55748a',155,25+Math.round(h*offset/total),2,Math.max(5,Math.round(h*rows.length/total)));}
   }
 
   function agentDisplayName(id) {
@@ -165,12 +165,15 @@
       .replace(/\b(?:delivery dogs?|robots?)\b/gi,'🤖').replace(/\brats?\b/gi,'🐀').replace(/\bpedestrians?\b/gi,'🚶');
   }
   // Zoomed-out form of an order card: a small pin with the food icon and how many orders wait there.
-  function paintOrderPin(canvas, heading, total, urgent, foodId){
+  function paintOrderPin(canvas, heading, total, urgent, foodId, remaining=1){
     const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height,rect=(c,x,y,ww,hh)=>{ctx.fillStyle=c;ctx.fillRect(x,y,ww,hh);};
     ctx.clearRect(0,0,w,h);ctx.imageSmoothingEnabled=false;
     const bh=h-9;rect('#344f68',2,0,w-4,bh);rect('#344f68',0,2,w,bh-4);
-    rect(urgent?'#ffe4da':'#fff9e9',3,3,w-6,bh-6);rect(heading==='PICKUP'?'#9fdcc6':urgent?'#f2a58f':'#b9d2f4',3,3,w-6,5);
+    rect(urgent?'#ffe4da':'#fff9e9',3,3,w-6,bh-6);
     for(let k=0;k<5;k++)rect('#344f68',w/2-5+k,bh+k,10-k*2,1);for(let k=0;k<4;k++)rect(urgent?'#ffe4da':'#fff9e9',w/2-4+k,bh-1+k,8-k*2,1);
+    // The coloured remaining-time field drains downward; icons, text and frame stay unmasked.
+    const fraction=Math.max(0,Math.min(1,remaining)),top=3+Math.floor((bh-6)*(1-fraction));
+    rect(urgent?'#f2a58f':heading==='PICKUP'?'#b1e5df':'#cadcf7',3,top,w-6,bh-3-top);
     paintFood(ctx,5,11,foodId);
     badgeText(ctx,String(total),29,12,2,urgent?'#b55748':'#344f68');
   }

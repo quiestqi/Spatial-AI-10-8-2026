@@ -6,7 +6,7 @@ for(const source of assets.models){
  const role={restaurant:'restaurant',delivery:'house',infrastructure:'facility'}[source.category];
  const block={name:source.id,modelAsset:source.id,role,kind:'imported',w:3,d:3};
  const model=catalog.create(block),bounds=new T.Box3().setFromObject(model),mesh=model.children[0],geometry=mesh.geometry;
- assert.equal(model.userData.modelAsset,source.id);assert.equal(mesh.geometry.index.count/3,source.triangles);
+ assert.equal(model.userData.modelAsset,source.id);assert(mesh.geometry.index.count>0&&mesh.geometry.index.count/3<=source.triangles);assert.equal(mesh.geometry.userData.originalTriangles,source.triangles);
  assert(bounds.min.y>=-1e-4);assert(bounds.max.x<=1.351&&bounds.min.x>=-1.351);assert(bounds.max.z<=1.351&&bounds.min.z>=-1.351);
  assert(model.userData.roofHeight>=bounds.max.y,'Order badges clear actual imported roof heights');
  assert.equal(geometry.attributes.normal.count,geometry.attributes.position.count);

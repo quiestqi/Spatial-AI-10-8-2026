@@ -2,9 +2,9 @@
 'use strict';const host=document.getElementById('map');
 if(!window.THREE){window.show3DError('The 3D engine could not load. Check your connection and reload.');return}
 try{
-const T=THREE,scene=new T.Scene();scene.background=new T.Color('#ffffff');const camera=new T.PerspectiveCamera(24,1,.5,400);camera.top=30;camera.bottom=-30;camera.left=-30;camera.right=30;const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;host.replaceChildren(renderer.domElement);renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();window.show3DError('The browser interrupted 3D rendering. Close extra 3D tabs and reload the simulation.');});renderer.domElement.addEventListener('webglcontextrestored',()=>location.reload());
+const T=THREE,scene=new T.Scene();scene.background=new T.Color('#ffffff');const camera=new T.OrthographicCamera(-30,30,30,-30,.5,400);camera.top=30;camera.bottom=-30;camera.left=-30;camera.right=30;const renderer=new T.WebGLRenderer({antialias:true,stencil:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;host.replaceChildren(renderer.domElement);renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();window.show3DError('The browser interrupted 3D rendering. Close extra 3D tabs and reload the simulation.');});renderer.domElement.addEventListener('webglcontextrestored',()=>location.reload());
 scene.add(new T.HemisphereLight(0xffffff,0xb5c2da,1.9));const sun=new T.DirectionalLight(0xffffff,2.1);sun.position.set(-30,60,25);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-32,right:32,top:32,bottom:-32});sun.shadow.bias=-.001;scene.add(sun);
-const city=new T.Group();scene.add(city);const tiles=[],buildings=[],sites=[],route=new T.Group();city.add(route);let sim=window.citySimulation,snapshot=sim.snapshot(),angle=.65,zoom=1,drag=null,target=new T.Vector3(0,0,0),lastPos=null;
+const city=new T.Group();scene.add(city);const tiles=[],buildings=[],sites=[],route=new T.Group();city.add(route);let sim=window.citySimulation,snapshot=sim.snapshot(),angle=Math.PI/4,zoom=.88,drag=null,target=new T.Vector3(0,0,0),lastPos=null;
 const W=sim.W,H=sim.H,CX=(W-1)/2,CZ=(H-1)/2;let follow=false;const material=c=>new T.MeshStandardMaterial({color:c,roughness:.82});const materials={road:material('#e1e7f1'),unknown:material('#f2f4f9'),grass:material('#d3dced'),base:material('#bccce5'),robot:material('#f8fafc'),dark:material('#1d4d90'),white:material('#ffffff'),glass:material('#2c5a99')};
 function box(parent,w,h,d,x,y,z,mat){const m=new T.Mesh(new T.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
 function label(parent,text,x,y,z,color='#24477a'){const canvas=document.createElement('canvas');canvas.width=256;canvas.height=96;const ctx=canvas.getContext('2d');ctx.fillStyle='#ffffff';ctx.beginPath();ctx.roundRect(4,4,248,88,18);ctx.fill();ctx.fillStyle=color;ctx.font='500 30px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,128,49);const m=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(canvas),depthTest:false}));m.position.set(x,y,z);m.scale.set(1.65,.62,1);parent.add(m);return m}
@@ -340,14 +340,9 @@ function updateCamera(view){
  camera.right=unit*(width/2-offX);
  camera.top=unit*(height/2+offY);
  camera.bottom=-unit*(height/2-offY);
- // A narrow-angle perspective camera: the isometric feel stays, but near things are a little larger than far ones.
- // left/right/top/bottom keep the frustum size at the target, which the label and speech-bubble sizing use.
- const dir=new T.Vector3(Math.sin(angle)*62,(window.agentView?.active()&&window.labApp?.view==='surface'?42:62),Math.cos(angle)*62).normalize();
- const extent=camera.top-camera.bottom,dist=extent/2/Math.tan(T.MathUtils.degToRad(12)),near=Math.max(.5,dist-90),far=dist+120;
- camera.position.copy(center).addScaledVector(dir,dist);camera.near=near;camera.far=far;
- camera.lookAt(center);
- camera.updateMatrixWorld();
- const k=near/dist;camera.projectionMatrix.makePerspective(camera.left*k,camera.right*k,camera.top*k,camera.bottom*k,near,far);
+ const dir=new T.Vector3(Math.sin(angle),1/Math.sqrt(2),Math.cos(angle)).normalize();
+ camera.position.copy(center).addScaledVector(dir,100);camera.near=.5;camera.far=250;
+ camera.lookAt(center);camera.updateMatrixWorld();camera.updateProjectionMatrix();
  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
  if(width!==renderWidth||height!==renderHeight){
   renderer.setSize(width,height,false);
@@ -375,6 +370,7 @@ function stopFollowing() {
   follow = false;
   window.agentView?.stopFollowing();
 }
+window.focusLabLocation=point=>{stopFollowing();target.set(point.x-CX,point.height||0,point.y-CZ);zoom=Math.max(zoom,2.5);updateCamera();};
 host.addEventListener('pointerdown', event => {
   if(event.button===0&&window.agentView?.beginPaint?.(mapRay(event))){drag=null;host.setPointerCapture(event.pointerId);return;}
   drag = {x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY};
@@ -423,14 +419,17 @@ host.addEventListener('pointerup', event => {
 });
 host.addEventListener('wheel', event => {
   event.preventDefault();
-  zoom = Math.max(.7, Math.min(6, zoom - event.deltaY * .003));
-  updateCamera();
+  if(window.agentView?.active()&&window.agentView.scrollOrders?.(mapRay(event),event.deltaY))return;
+  const plane=new T.Plane(new T.Vector3(0,1,0),0),before=new T.Vector3(),after=new T.Vector3();
+  const hit=mapRay(event).ray.intersectPlane(plane,before);
+  stopFollowing();zoom=Math.max(.7,Math.min(6,zoom*Math.exp(-event.deltaY*.0015)));updateCamera();
+  if(hit&&mapRay(event).ray.intersectPlane(plane,after)){target.add(before.sub(after));updateCamera();}
 }, {passive: false});
 document.getElementById('cameraReset').onclick = () => {
   stopFollowing();
   target.set(0, 0, 0);
-  angle = .65;
-  zoom = 1;
+  angle = Math.PI/4;
+  zoom = .88;
   updateCamera();
 };
 document.getElementById('followDog').onclick = () => {

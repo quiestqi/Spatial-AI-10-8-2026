@@ -2,7 +2,7 @@
    Matches the concept images in docs/: a floating island with a grassy rim and a soil cliff,
    puffy round trees, and an underground drawn as warm soil with straw nests, lamps and boulders.
    Every mesh uses baked colours with one fixed light from the upper left, like a pixel-art illustration. */
-(function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory();else root.BluehavenDiorama=factory();})(typeof window==='undefined'?globalThis:window,function(){
+(function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory(require('./art-style.js'));else root.BluehavenDiorama=factory(root.DeliveryArt);})(typeof window==='undefined'?globalThis:window,function(Art){
 'use strict';
 const C=Object.freeze({grass:'#9edcab',grassDark:'#7cc391',grassLight:'#c6edc8',trunk:'#9a6a45',soil:'#d4a26c',soilDark:'#c18f5c',soilTop:'#b77c4f',deep:'#9b6844',deep2:'#86593a',rockBand:'#a4abb9',rockBand2:'#b8bdc9',root:'#8b5a37',rootLight:'#a56d43',rock:'#a9b4c8',rockLight:'#c6cfdc',straw:'#e8c56f',strawDark:'#d1a94c',strawLight:'#f1d283',lamp:'#ffe49a',lampPost:'#6f5a4a',stone:'#dfe3e7',stone2:'#c9d0d7',found:'#e8d6ba',foundBand:'#cfb895',pipe:'#a3cbe8',flower:'#ffffff',flowerY:'#ffe08a',mushroom:'#ef8b7b',cream:'#fff4e0'});
 // One light for everything: tops brightest, faces turned left (+z) next, faces turned right (+x) darker.
@@ -60,14 +60,14 @@ function bushGeometry(T){const B=makeBuilder(T)();B.blob(0,0,0,.5,.38,.5,C.grass
 /* ---------- surface: grassy rim around the town and the island cliff beneath it ---------- */
 function buildIsland(T,{W,H,CX,CZ,edgeHeight,material,rim=1,bottom=-2.3,trees=true,top,isWater=()=>false,waterTop=-.26}){
   const B=makeBuilder(T)(),O=makeBuilder(T)(),wx=x=>x-CX,wz=y=>y-CZ;
-  const crown=(x,y,z,r,ry,c)=>{B.blob(x,y,z,r,ry,r,c);O.blob(x,y,z,r*1.07+.018,ry*1.07+.018,r*1.07+.018,'#3d5470');};
+  const crown=(x,y,z,r,ry,c)=>{B.blob(x,y,z,r,ry,r,c);O.blob(x,y,z,r,ry,r,'#344f68');};
   const inside=(x,y)=>x>=0&&y>=0&&x<W&&y<H;
   const cells=[];for(let y=-rim;y<H+rim;y++)for(let x=-rim;x<W+rim;x++)if(!inside(x,y))cells.push([x,y]);
   const edgeTop=(x,y)=>top!=null?top:edgeHeight(Math.max(0,Math.min(W-1,x)),Math.max(0,Math.min(H-1,y)));
   for(const [x,y] of cells){
     const cx=Math.max(0,Math.min(W-1,x)),cy=Math.max(0,Math.min(H-1,y)),wet=isWater(cx,cy);
     const t=wet?waterTop:edgeTop(x,y),X=wx(x),Z=wz(y),bot=bottom-.35*hash(x,y,3);
-    const bands=[[bottom+.75,bot,C.deep2],[bottom+1.02,bottom+.75,hash(x,y,6)>.5?C.rockBand:C.rockBand2],[t-.62,bottom+1.02,C.deep],[t-.16,t-.62,C.soilTop]];
+    const bands=[[bottom+.20,bot,C.deep2],[bottom+.28,bottom+.20,hash(x,y,6)>.5?C.rockBand:C.rockBand2],[t-.25,bottom+.28,C.deep],[t-.16,t-.25,C.soilTop]];
     for(const [tt,bb,c] of bands)if(tt>bb+.001)B.box(X,bb,Z,1,tt-bb,1,c,{jitter:.06,seed:x*31+y});
     if(wet){B.box(X,t-.16,Z,1,.16,1,'#8fdcd6',{flatTop:true});
       for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,ny=y+dy;
@@ -77,10 +77,10 @@ function buildIsland(T,{W,H,CX,CZ,edgeHeight,material,rim=1,bottom=-2.3,trees=tr
     } else B.box(X,t-.16,Z,1,.16,1,hash(x,y,9)>.5?C.grass:'#a6e0b1',{flatTop:true});
     const outer=[[1,0],[-1,0],[0,1],[0,-1]].filter(([dx,dy])=>{const nx=x+dx,ny=y+dy;return nx<-rim||ny<-rim||nx>=W+rim||ny>=H+rim;});
     for(const [dx,dy] of outer){const FX=X+dx*.5,FZ=Z+dy*.5;
-      for(let k=0;k<6;k++){const u=hash(x,y,100+k)-.5,yy=t-.3-hash(x,y,110+k)*(t-bottom-.5);B.box(FX+(dy?u:0),yy,FZ+(dx?u:0),dx?.05:.12,.07,dy?.05:.12,yy<bottom+1.02&&yy>bottom+.75?'#cdd1da':k%2?'#8a5a3a':'#c58f5e');}
+      for(let k=0;k<2;k++){const u=hash(x,y,100+k)-.5,yy=t-.3-hash(x,y,110+k)*(t-bottom-.5);B.box(FX+(dy?u:0),yy,FZ+(dx?u:0),dx?.05:.12,.07,dy?.05:.12,yy<bottom+1.02&&yy>bottom+.75?'#cdd1da':k%2?'#8a5a3a':'#c58f5e');}
       for(let k=0;k<3;k++){const u=hash(x,y,120+k)-.5,L=.06+hash(x,y,130+k)*.2;B.box(FX+(dy?u:0),t-.16-L,FZ+(dx?u:0),dx?.05:.16,L,dy?.05:.16,C.grassDark);}
-      if(hash(x,y,140)<.22){const L=.3+hash(x,y,141)*.8,u=hash(x,y,142)-.5;B.box(FX-dx*.2+(dy?u:0),bot-L,FZ-dy*.2+(dx?u:0),.05,L,.05,C.root);}
-      if(hash(x,y,143)<.12)B.blob(FX-dx*.3,bot-.05,FZ-dy*.3,.22,.18,.22,C.rock,0);
+      if(false){const L=.3+hash(x,y,141)*.8,u=hash(x,y,142)-.5;B.box(FX-dx*.2+(dy?u:0),bot-L,FZ-dy*.2+(dx?u:0),.05,L,.05,C.root);}
+      if(false)B.blob(FX-dx*.3,bot-.05,FZ-dy*.3,.22,.18,.22,C.rock,0);
     }
     // planting on the rim: puffy trees, bushes, white and yellow flowers
     if(!trees||wet)continue;
@@ -93,8 +93,8 @@ function buildIsland(T,{W,H,CX,CZ,edgeHeight,material,rim=1,bottom=-2.3,trees=tr
     if(hash(x,y,50)<.08)B.blob(X+(hash(x,y,51)-.5)*.5,t+.06,Z+(hash(x,y,52)-.5)*.5,.18,.13,.16,C.rockLight,0);
   }
   const group=new T.Group();group.add(new T.Mesh(B.geometry(),material));
-  if(O.count){const shell=new T.Mesh(O.geometry(),new T.MeshBasicMaterial({color:'#3d5470',side:T.BackSide}));group.add(shell);}
-  group.userData.dispose=()=>group.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material&&o.material!==material)o.material.dispose();});
+  if(O.count){const geometry=O.geometry(),mask=new T.Mesh(geometry,Art.silhouetteFill(T,new T.MeshBasicMaterial({colorWrite:false,depthWrite:false})));mask.renderOrder=1;const edge=Art.silhouette(T,geometry,{details:true});group.add(mask,edge);}
+  group.userData.dispose=()=>group.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material&&o.material!==material&&!o.userData.shared)o.material.dispose();});
   return group;
 }
 
